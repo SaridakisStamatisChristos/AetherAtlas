@@ -1,7 +1,7 @@
-name: A-I release integration
+name: A-J release integration
 on:
   push:
-    branches: ['main', 'feature/campaign-i']
+    branches: ['main', 'feature/campaign-j']
     paths:
       - '.gitattributes'
       - 'aetheratlas/**'
@@ -65,13 +65,18 @@ jobs:
       - run: python tools/history_evidence.py
       - run: python tools/browser_analysis_smoke.py
       - run: python tools/analysis_evidence.py
+      - run: python tools/browser_cinema_smoke.py
+      - if: runner.os == 'Linux'
+        run: python tools/cinema_evidence.py --long
+      - if: runner.os == 'Windows'
+        run: python tools/cinema_evidence.py
       - if: runner.os == 'Linux'
         run: python tools/release_evidence.py --full-sample
       - if: runner.os == 'Windows'
         run: python tools/release_evidence.py
       - run: python tools/campaign_g_evidence.py
       - run: python -m build --wheel --sdist
-      - run: python tools/offline_smoke.py --campaign-i
+      - run: python tools/offline_smoke.py --campaign-j
       - if: runner.os == 'Linux'
         run: bash install.sh
       - if: runner.os == 'Windows'
@@ -82,6 +87,18 @@ jobs:
         with:
           name: platform-plates-${{ matrix.os }}
           path: verification-output/theme-*.png
+          if-no-files-found: error
+      - name: Upload cinematic comparison plates
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: platform-cinema-${{ matrix.os }}
+          path: |
+            verification-j/cinema-globe.png
+            verification-j/cinema-globe-end.png
+            verification-j/cinema-relief.png
+            verification-j/cinema-archive.png
+            verification-j/cinema-plate.png
+            verification-j/portrait-*.png
           if-no-files-found: error
       - name: Upload quantitative comparison plate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -128,6 +145,16 @@ jobs:
             verification-i/browser-current.csv
             verification-i/analysis-evidence.json
             verification-i/analysis-view/
+            verification-j/cinema-*.png
+            verification-j/cinema-*.svg
+            verification-j/cinema-*.json
+            verification-j/cinema-browser*
+            verification-j/portrait-*.png
+            verification-j/portrait-*.svg
+            verification-j/portrait-*.json
+            verification-j/browser-alpha.png
+            verification-j/four-k/
+            verification-j/long-movie/
           if-no-files-found: warn
 
   platform-visual-parity:
@@ -167,6 +194,15 @@ jobs:
           name: platform-analysis-windows-2025
           path: windows-analysis
       - run: python tools/compare_analysis_renders.py linux-analysis/figure.png windows-analysis/figure.png
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-cinema-ubuntu-24.04
+          path: linux-cinema
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-cinema-windows-2025
+          path: windows-cinema
+      - run: python tools/compare_cinema_renders.py linux-cinema windows-cinema
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: platform-visual-parity
@@ -174,6 +210,7 @@ jobs:
             platform-render-parity.json
             history-render-parity.json
             analysis-render-parity.json
+            cinema-render-parity.json
           if-no-files-found: error
 
   pinned-pack-catalog:

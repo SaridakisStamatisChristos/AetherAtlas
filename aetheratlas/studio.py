@@ -297,4 +297,6 @@ def create_app(root,port=8765,*,test_host=None):
     mount_history(app,store.root,token,decode)
     from .analysis_api import mount_analysis
     mount_analysis(app,store.root,token,decode)
+    from .cinema_api import mount_cinema
+    mount_cinema(app,store.root,token,decode)
     return app

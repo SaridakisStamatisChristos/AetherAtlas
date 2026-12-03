@@ -16,3 +16,6 @@ from aetheratlas.gazetteer import Search
 from aetheratlas.quantitative import Quantitative,Query as AnalysisQuery
 (root/"analysis-lab-v1.json").write_bytes(canonical(Quantitative.model_json_schema()))
 (root/"analysis-query-v1.json").write_bytes(canonical(AnalysisQuery.model_json_schema()))
+
+from aetheratlas.cinematic import Film
+(root/"cinema-film-v1.json").write_bytes(canonical(Film.model_json_schema()))
