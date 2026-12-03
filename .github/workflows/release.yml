@@ -1,7 +1,7 @@
-name: A-F and Campaign G release integration
+name: A-H release integration
 on:
   push:
-    branches: ['feature/aetheratlas-v1', 'feature/campaign-g']
+    branches: ['main', 'feature/campaign-h']
     paths:
       - '.gitattributes'
       - 'aetheratlas/**'
@@ -45,10 +45,7 @@ jobs:
           }
           ffmpeg -version
           ffprobe -version
-      - if: github.ref_name != 'feature/campaign-g'
-        run: python -m pip install -c requirements-lock.txt -e '.[dev]'
-      - if: github.ref_name == 'feature/campaign-g'
-        run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]'
+      - run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]'
       - name: Verify byte-exact bundled assets and committed datasets
         run: python -c "from pathlib import Path; from aetheratlas.project import check_assets; from aetheratlas.scene import Atlas; check_assets(); [Atlas(p.parent) for p in Path('examples').glob('*/project.json')]"
       - run: python -m pip check
@@ -64,17 +61,15 @@ jobs:
       - if: runner.os == 'Windows'
         run: python -m playwright install chromium
       - run: python tools/browser_smoke.py
+      - run: python tools/browser_history_smoke.py
+      - run: python tools/history_evidence.py
       - if: runner.os == 'Linux'
         run: python tools/release_evidence.py --full-sample
       - if: runner.os == 'Windows'
         run: python tools/release_evidence.py
-      - if: github.ref_name == 'feature/campaign-g'
-        run: python tools/campaign_g_evidence.py
+      - run: python tools/campaign_g_evidence.py
       - run: python -m build --wheel --sdist
-      - if: github.ref_name != 'feature/campaign-g'
-        run: python tools/offline_smoke.py
-      - if: github.ref_name == 'feature/campaign-g'
-        run: python tools/offline_smoke.py --campaign-g
+      - run: python tools/offline_smoke.py --campaign-h
       - if: runner.os == 'Linux'
         run: bash install.sh
       - if: runner.os == 'Windows'
@@ -85,6 +80,12 @@ jobs:
         with:
           name: platform-plates-${{ matrix.os }}
           path: verification-output/theme-*.png
+          if-no-files-found: error
+      - name: Upload historical comparison plate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: platform-history-${{ matrix.os }}
+          path: verification-h/athens-comparison/comparison.png
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -109,6 +110,12 @@ jobs:
             verification-g/illustrative-terrain.png.json
             verification-g/illustrative-terrain.contours.geojson
             verification-g/lod-benchmark.json
+            verification-h/history-browser*.png
+            verification-h/history-browser*.txt
+            verification-h/history-browser*.log
+            verification-h/history-evidence.json
+            verification-h/athens-1896.history.zip
+            verification-h/athens-comparison/
           if-no-files-found: warn
 
   platform-visual-parity:
@@ -130,14 +137,24 @@ jobs:
           name: platform-plates-windows-2025
           path: windows-plates
       - run: python tools/compare_platform_renders.py linux-plates windows-plates
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-history-ubuntu-24.04
+          path: linux-history
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-history-windows-2025
+          path: windows-history
+      - run: python tools/compare_history_renders.py linux-history/comparison.png windows-history/comparison.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: platform-visual-parity
-          path: platform-render-parity.json
+          path: |
+            platform-render-parity.json
+            history-render-parity.json
           if-no-files-found: error
 
   pinned-pack-catalog:
-    if: github.ref_name == 'feature/campaign-g'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

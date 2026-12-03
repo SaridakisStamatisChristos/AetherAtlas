@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-CAMPAIGN_G="--campaign-g" in sys.argv
+CAMPAIGN_H="--campaign-h" in sys.argv
+CAMPAIGN_G=CAMPAIGN_H or "--campaign-g" in sys.argv
 ROOT=Path.cwd().resolve()
 OUT=ROOT/"verification-output"
 OUT.mkdir(exist_ok=True)
@@ -80,6 +81,14 @@ raise SystemExit(main(sys.argv[1:]))
         cli("terrain","prepare","dem.tif","terrain-pack","--license","Original synthetic test","--locator","offline fixture","--datum","local test datum")
         cli("terrain","render","terrain-pack","--epsg","32634","--bounds","500000","3999960","500040","4000000","--width","4","--height","4","--out","terrain.png","--contours","5")
         assert (temp/"print-output/atlas.pdf").stat().st_size>0 and (temp/"terrain.png").stat().st_size>0
+    if CAMPAIGN_H:
+        cli("history","demo","history-demo")
+        cli("history","query","history-demo")
+        cli("history","pack","history-demo","--out","history-demo.zip")
+        cli("new","history-replay","--template","archival-dossier")
+        cli("history","replay","history-replay","history-demo.zip")
+        cli("history","view","history-replay","--out","history-comparison")
+        assert (temp/"history-comparison/comparison.png").stat().st_size>0
     for p in (temp/"still.png",temp/"still.svg",temp/"workspace.zip"):
         assert p.is_file() and p.stat().st_size>0
     run([python,"-I","-c","from aetheratlas.segment import read_segment; from pathlib import Path; s=read_segment(next(Path('test-project/exports').glob('*.segment.json'))); assert s.frames==24"],cwd=temp,env=env)

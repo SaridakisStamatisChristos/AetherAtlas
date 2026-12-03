@@ -293,4 +293,6 @@ def create_app(root,port=8765,*,test_host=None):
     def cancel_job(job:str):
         return jobs.cancel(job)
 
+    from .history_api import mount_history
+    mount_history(app,store.root,token,decode)
     return app
