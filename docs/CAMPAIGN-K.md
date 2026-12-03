@@ -1,0 +1,19 @@
+# Campaign K — documentary and scholarly exchange
+Baseline bbb53861125b, identical tree to verified d3fa725e7e30 (47125141745: 167 tests on each OS, 14 pinned packs, all 21 image plates passed parity; 38 scoped tests). Master Handoff §11 K1–K5. R7 Commit / SOTA evidence closure.
+Scope: Atlas-owned files only. No mutation of consumer repositories; integrations are optional and independently installable. Core remains local CPU and network-free; explicit setup/test acquisition of pinned consumer revisions is not runtime fetching.
+## Contracts
+- K1: versioned portable bundle, SHA-256 and exact integer/rational frame timing, explicit alpha, source inventory; independent stdlib reader; real consumer tests before claiming compatibility. No implicit FPS conversion or timeline rounding.
+- K2: pinned DocuFrame photo/plate path, source line and beats; no unsupported video ingress claim. Preserve license provenance.
+- K3: optional explicitly installed Kokoro model/voice, license/hash lock, duration, frame-aligned measured WAV and caption schedule. No cloud fallback; no unsupported language promise.
+- K4: declarative source-linked script/shot DSL, strict schema and lint, explicit chronology and coverage, no eval/network. Batch CLI.
+- K5: print/animated figure package and real Scholar-compatible text/reference import, stable IDs, caption/source bibliography. Not a native image database if consumer does not implement one.
+## Source inspection (read-only)
+| Consumer / pinned revision | Observed actual contract | Decision |
+|---|---|---|
+| AetherMotionStudio 11125c86ca47279a6baa4b7a09fdda97dd3aab6a | scripts/media-import.mjs, src/core/media.js, src/director/media-loader.js; PNG/JPEG/static WebP, local immutable media lock, compose-v2 image; v2 fixed 30fps portrait | Image plate import, not direct arbitrary MP4 timeline |
+| AetherPaper feature/json-animation-v0.1 ec96959c925549b0248fc68856de1f306a54d320 | src/aetherpaper/model.py, renderer.py, README; image layers with src, normalized box, integer fps and frame-multiple durations | Actual PNG-layer project fixture; main README alone is not functional release |
+| AetherRendering 1547bf5f689140ea0c1ea642a9991d5afcb3e551 | src/ai_director.py and hyperframes_pipeline.py; constrained visual enums, no external media field; pinned HyperFrames 0.9.37 | Portable assets only for native AetherRendering; standalone HyperFrames adapter can use its own actual video/image composition format after consumer verification |
+| AetherCartoonStudio 573f37a71fc97befc45854223a56ce2272ba121a | screenplay.py and docs/SCHEMAS.md; scene background object, strict authored screenplay, separate compiled renderer; no verified arbitrary video ingress | Inspect compiled background/media contract before claiming image use; export assets otherwise |
+| Aethercreativefactory snapshot/moiensaboohi--docuframe aa37cd94abebb95d02109b6d1c94250d90566dc9; original moiensaboohi/docuframe b984cd46c5d2c8f5e72e4395c2e106ddcab65952 | source/core/docuframe/assets.py, scenes.py; photos.json file/id/kind, local assets/photos, prepared JPEG, film.json photo beat with source; MIT | Map plate as documented image beat, retain original source and qualification. Archive is private, public upstream exact pin is optional test acquisition; no private archive copied |
+| AetherScholar 7a8196222d0ebae08c52a6dbbe826f846f225cf8 | aetherscholar/cli.py; add/document/import, local Markdown text, evidence offsets; no image object ingress advertised | Markdown figure note and bibliography imported as document; external figure remains linked, not represented as native image integration |
+All claims initially UNVERIFIED; explicit status evidence per pinned consumer. No claim of support just from documentation/schema inspection. No cross-repo modifications. No broad SOTA or production-proven certification.
