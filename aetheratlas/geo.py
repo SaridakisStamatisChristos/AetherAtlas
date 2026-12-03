@@ -262,6 +262,25 @@ def vertex_count(coords,depth=0):
     return total
 
 
+def normalize_altitude(raw):
+    """RFC 7946 optional altitude is ignored; retain an explicit diagnostic count."""
+    count=0
+    def visit(coords,depth=0):
+        nonlocal count
+        if not isinstance(coords,list) or depth>4:
+            fail("malformed or overnested coordinate array")
+        if coords and isinstance(coords[0],(int,float)):
+            if len(coords)==3:
+                z=coords[2]
+                if type(z) not in (int,float) or not math.isfinite(z):
+                    fail("GeoJSON altitude must be finite numeric")
+                count+=1
+                return coords[:2]
+            return coords
+        return [visit(c,depth+1) for c in coords]
+    return {**raw,"coordinates":visit(raw.get("coordinates"))},count
+
+
 def load_features(path, *, bundled=False, repairs=None):
     if path.stat().st_size>MAX_DATA:
         fail('dataset byte limit exceeded')
@@ -283,6 +302,7 @@ def load_features(path, *, bundled=False, repairs=None):
         raw=feature.get("geometry")
         if not isinstance(raw,dict):
             fail(f"feature {i}: missing geometry")
+        raw,ignored=normalize_altitude(raw)
         count+=vertex_count(raw.get("coordinates"))
         if count>MAX_VERTICES:
             fail("geometry vertex limit exceeded")
@@ -297,6 +317,13 @@ def load_features(path, *, bundled=False, repairs=None):
         properties=feature.get("properties") or {}
         if not isinstance(properties,dict):
             fail(f"feature {fid}: properties must be object")
+        if ignored:
+            message={"feature_id":fid,"warning":"Optional altitude ignored; all rendering and measurements use CRS84 2D","ignored_altitude_positions":ignored}
+            if repairs is not None:
+                repairs.append(message)
+            else:
+                import warnings
+                warnings.warn(f"{fid}: {message['warning']} ({ignored} positions)",UserWarning,stacklevel=2)
         record={} if bundled else None
         geom=geometry(raw,repair_record=record)
         if record and repairs is not None:
@@ -409,6 +436,9 @@ class Camera:
 def projected_envelope(kind,meridian,extent):
     w,s,e,n=extent
     boundary=densify([(w,s),(e,s),(e,n),(w,n),(w,s)],0.5)
+    # Equal Earth reaches maximal horizontal extent at the equator.
+    if s<0<n:
+        boundary.extend([(w,0),(e,0)])
     pts=[project_xy(x,y,kind,meridian) for x,y in boundary]
     return min(x for x,y in pts),max(x for x,y in pts),min(y for x,y in pts),max(y for x,y in pts)
 

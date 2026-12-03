@@ -52,3 +52,33 @@ def test_duplicate_city_labels_and_scale(tmp_path):
     assert b"\xe2\x89\x88" not in svg
     for city in ("Athens","Rome","Tunis","Istanbul","Cairo"):
         assert svg.count(('aria-label="'+city+'"').encode())<=1
+
+
+def test_altitude_is_explicitly_ignored(tmp_path):
+    p=tmp_path/"alt.geojson"
+    p.write_text(json.dumps({"type":"FeatureCollection","features":[
+        {"type":"Feature","id":"p","geometry":{"type":"Point","coordinates":[10,20,123]}}]}))
+    diagnostics=[]
+    fs,n=load_features(p,repairs=diagnostics)
+    assert (fs["p"].geometry.x,fs["p"].geometry.y)==(10,20)
+    assert n==1 and diagnostics[0]["ignored_altitude_positions"]==1
+    assert "altitude ignored" in diagnostics[0]["warning"]
+
+
+def test_equal_earth_envelope_includes_exact_equator():
+    from aetheratlas.geo import projected_envelope,project_xy
+    extent=(-40,-.13,40,.44)
+    lo,hi,_,_=projected_envelope("equal-earth",0,extent)
+    assert lo==pytest.approx(project_xy(-40,0,"equal-earth")[0])
+    assert hi==pytest.approx(project_xy(40,0,"equal-earth")[0])
+
+
+def test_wrapped_multipart_and_mercator_pole_clipping():
+    from aetheratlas.geo import geometry,project_geometry,seam_parts,CUTOFF,inverse_xy
+    from shapely.geometry import LineString
+    g=geometry({"type":"MultiPolygon","coordinates":[polygon(177,-19,179,-17)["coordinates"],polygon(-179,-18,-177,-16)["coordinates"]]})
+    assert len(list(seam_parts(g)))==2
+    assert len(list(project_geometry(g,"equal-earth")))==2
+    pole=list(project_geometry(LineString([(20,80),(20,90)]),"mercator"))
+    assert len(pole)==1
+    assert inverse_xy(*pole[0].coords[-1],"mercator")[1]==pytest.approx(CUTOFF)

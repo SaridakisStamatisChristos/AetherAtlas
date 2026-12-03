@@ -11,7 +11,7 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
+from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts
 from .history import active, eased, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
@@ -73,7 +73,9 @@ class Atlas:
             for layer in scene.layers:
                 if layer.type!="territory" or len(layer.versions)<2:
                     continue
-                shapes=[unary_union(list(project_geometry(self.data[v.dataset][v.feature_id].geometry,"equal-earth")))
+                # Intersect in seam-normalized source coordinates first. Different
+                # subdivisions of an otherwise shared border cannot create sliver overlaps.
+                shapes=[unary_union(list(seam_parts(self.data[v.dataset][v.feature_id].geometry)))
                         for v in layer.versions]
                 index=STRtree(shapes)
                 for i,g in enumerate(shapes):
@@ -84,8 +86,14 @@ class Atlas:
                             continue
                         b=layer.versions[j]
                         overlap=(a.valid_to is None or b.valid_from<a.valid_to) and (b.valid_to is None or a.valid_from<b.valid_to)
-                        if overlap and a.entity_id!=b.entity_id and g.intersection(shapes[j]).area>1.0:
-                            fail("exclusive historical territories overlap above 1 m²")
+                        if overlap and a.entity_id!=b.entity_id:
+                            common=g.intersection(shapes[j])
+                            if common.area<=0:
+                                continue
+                            area=sum(p.area for piece in parts(common) if piece.geom_type=="Polygon"
+                                     for p in project_geometry(piece,"equal-earth",tolerance=.05))
+                            if area>1.0:
+                                fail("exclusive historical territories overlap above 1 m²")
 
     def projected(self,dataset,kind,meridian,tolerance=500.0):
         # Per-snapshot bounded LRU: never retain old Atlas objects through a global decorator.

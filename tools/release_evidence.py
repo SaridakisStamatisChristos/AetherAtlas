@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import shutil
@@ -14,7 +15,8 @@ from aetheratlas.scene import Atlas
 from aetheratlas.render import render_frame
 from aetheratlas.video import render_video,encoder_version
 from aetheratlas.segment import read_segment
-from aetheratlas.workspace import package_workspace
+from aetheratlas.workspace import package_workspace, Workspace
+from aetheratlas.project import canonical
 
 def percentile(values,q):
     seq=sorted(values)
@@ -69,6 +71,19 @@ def main():
             for path in out.parent.iterdir():
                 if path.is_file():
                     shutil.copyfile(path,dest/path.name)
+    if args.full_sample:
+        draft_root=create_example(output/"camera-draft-10s","mediterranean-passages",seconds=10)
+        start=time.perf_counter()
+        out,manifest=render_video(draft_root,"draft")
+        segment=read_segment(out.with_suffix(".segment.json"))
+        assert segment.frames==240
+        proofs.append({"name":"camera-draft-10s","frames":segment.frames,"width":segment.width,"height":segment.height,
+                       "duration":segment.duration.model_dump(),"seconds":time.perf_counter()-start,"sha256":manifest["mp4_sha256"]})
+        dest=output/"sample-media"/"camera-draft-10s"
+        dest.mkdir(parents=True,exist_ok=True)
+        for path in out.parent.iterdir():
+            if path.is_file():
+                shutil.copyfile(path,dest/path.name)
     root=sample/"mediterranean-passages"
     start=time.perf_counter()
     a=Atlas(root)
@@ -85,6 +100,40 @@ def main():
             render_frame(a.compile(frame,profile).display)
             timings.append((time.perf_counter()-t)*1000)
         measurements[profile]={"samples_ms":timings,"p50_ms":statistics.median(timings),"p95_ms":percentile(timings,.95)}
+    # Synthetic target-size workload, explicitly illustrative, with exactly
+    # 100,100 ring positions in addition to the licensed natural-earth base.
+    synthetic=Workspace(create_example(output/"benchmark-dense",seconds=2))
+    features=[]
+    for i in range(100):
+        cx=-5+(i%10)*2.1
+        cy=32+(i//10)*1.6
+        ring=[[round(cx+.55*math.cos(2*math.pi*j/1000),9),round(cy+.55*math.sin(2*math.pi*j/1000),9)] for j in range(1000)]
+        ring.append(ring[0])
+        features.append({"type":"Feature","id":f"cell-{i:03d}","properties":{"name":f"Cell {i:03d}"},"geometry":{"type":"Polygon","coordinates":[ring]}})
+    _,rev=synthetic.snapshot()
+    atlas,rev=synthetic.import_geojson(canonical({"type":"FeatureCollection","features":features}),"dense","illustration","illustrative",rev)
+    doc=atlas.project.model_dump(mode="json")
+    # Duplicate the existing basemap layer, retaining its exact schema.
+    layer=dict(doc["scenes"][0]["layers"][0])
+    layer.update(id="dense-overlay",dataset="dense",status="illustrative",source_ids=["illustration"])
+    doc["scenes"][0]["layers"].append(layer)
+    atlas,rev=synthetic.save(doc,rev)
+    start=time.perf_counter()
+    dense=Atlas(synthetic.root)
+    dense_cold=time.perf_counter()-start
+    dense_measurements={}
+    for profile in ("draft","hd"):
+        render_frame(dense.compile(0,profile).display)
+        timings=[]
+        for i in range(24):
+            frame=(i*17)%dense.project.settings.frames
+            start=time.perf_counter()
+            render_frame(dense.compile(frame,profile).display)
+            timings.append((time.perf_counter()-start)*1000)
+        dense_measurements[profile]={"samples_ms":timings,"p50_ms":statistics.median(timings),"p95_ms":percentile(timings,.95)}
+    dense_result={"synthetic_polygons":100,"synthetic_vertices":100100,"total_features":sum(len(f) for f in dense.data.values()),
+                  "total_vertices":sum(load_features(dense.root/d.path,bundled=d.id=="base")[1] for d in dense.project.datasets),
+                  "cold_import_seconds":dense_cold,"measurements":dense_measurements}
     package_workspace(root,output/"mediterranean-workspace.zip")
     cpu=platform.processor()
     if not cpu and Path("/proc/cpuinfo").exists():
@@ -92,7 +141,7 @@ def main():
     result={"platform":platform.platform(),"cpu":cpu,"logical_cpus":os.cpu_count(),"python":platform.python_version(),
             "dependencies":{m:importlib.metadata.version(m) for m in ("aetheratlas","skia-python","shapely","pyproj","pydantic","numpy")},
             "encoder":encoder_version(),"features":feature_count,"vertices":vertex_count,"cold_import_seconds":cold,
-            "seed":a.project.settings.seed,"measurements":measurements,"peak_python_process_rss_bytes":memory_bytes(),"videos":proofs}
+            "seed":a.project.settings.seed,"measurements":measurements,"peak_python_process_rss_bytes":memory_bytes(),"videos":proofs,"dense_workload":dense_result}
     (output/"benchmark.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
     print(json.dumps(result))
 
