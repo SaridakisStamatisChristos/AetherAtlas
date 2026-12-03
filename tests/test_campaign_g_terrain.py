@@ -63,3 +63,21 @@ def test_bathymetry_vertical_units(tmp_path):
     prepare(p,root,license="Original",locator="synthetic",datum="test datum",kind="bathymetry",positive_down=True,unit="ft")
     z,_,_=sample(root,32634,(500000,3999980,500020,4000000),2,2,"nearest")
     assert np.allclose(z,-30.48)
+
+
+def test_real_crs_reprojection(tmp_path):
+    rasterio=pytest.importorskip("rasterio")
+    from rasterio.transform import from_origin
+    from rasterio.warp import transform_bounds
+    from aetheratlas.terrain import prepare,sample
+    p=tmp_path/"metric.tif"
+    with rasterio.open(p,"w",driver="GTiff",width=32,height=32,count=1,dtype="float32",crs="EPSG:32634",transform=from_origin(500000,4000000,30,30)) as ds:
+        ds.write(np.full((32,32),123,dtype=np.float32),1)
+    root=tmp_path/"locked"
+    prepare(p,root,license="Original",locator="synthetic",datum="test datum")
+    bounds=transform_bounds(32634,4326,500000,3999040,500960,4000000,densify_pts=21)
+    z,affine,_=sample(root,4326,bounds,32,32,"bilinear")
+    assert np.isfinite(z).sum()>900
+    assert np.allclose(z[np.isfinite(z)],123)
+    assert affine.c==pytest.approx(bounds[0])
+    assert affine.f==pytest.approx(bounds[3])

@@ -50,3 +50,25 @@ def test_affine_projection_and_explicit_lod(tmp_path):
     assert a.compile(0,"draft").display.svg()==first.display.svg()
     with pytest.raises(AtlasError):
         lod_bucket(3,1)
+
+
+def test_t_junction_preserved_or_exact_fallback():
+    # Match the junction's vertex on the long boundary. Every feature remains.
+    a=Polygon([(0,0),(2,0),(2,1),(2,2),(0,2),(0,0)])
+    b=box(2,0,4,1);c=box(2,1,4,2)
+    original=[a,b,c]
+    assert coverage_is_valid(original)
+    rows=tuple((str(i),"",(g,)) for i,g in enumerate(original))
+    out=[gs[0] for _,_,gs in generalize(rows,.5,True)]
+    assert coverage_is_valid(out)
+    assert unary_union(out).equals(unary_union(original))
+    assert len(out)==3
+    assert out[0].intersection(out[1]).length>0
+    assert out[0].intersection(out[2]).length>0
+
+def test_narrow_corridor_not_disconnected():
+    from shapely.ops import unary_union
+    g=unary_union([box(0,0,1,1),box(1,.49,2,.51),box(2,0,3,1)])
+    out=generalize((("corridor","",(g,)),),.1)[0][2][0]
+    assert out.geom_type=="Polygon" and out.is_valid and not out.is_empty
+    assert out.intersects(Point(.5,.5)) and out.intersects(Point(2.5,.5))

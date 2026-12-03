@@ -1,6 +1,6 @@
 """Conservative projected LOD. Exact mode is always the default."""
 import math
-from shapely import coverage_is_valid,coverage_simplify
+from shapely import coverage_is_valid,coverage_simplify,hausdorff_distance
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from .project import fail
@@ -17,7 +17,7 @@ def bounded_candidate(original,candidate,tolerance):
         return False
     if polygon_signature(original)!=polygon_signature(candidate):
         return False
-    return original.hausdorff_distance(candidate)<=tolerance
+    return float(hausdorff_distance(original.boundary,candidate.boundary,densify=.25))<=tolerance
 
 def generalize(rows,tolerance,partition=False):
     """Preserve original row ordering, using exact fallback on any failed gate."""
@@ -52,12 +52,19 @@ def generalize(rows,tolerance,partition=False):
 def lod_bucket(pixels,scale):
     if not math.isfinite(pixels) or not 0<=pixels<=2 or not math.isfinite(scale) or scale<=0:
         fail("LOD requires 0–2 pixels and positive finite camera scale")
-    return 0. if pixels==0 else 2.**math.floor(math.log2(pixels/scale))
+    if pixels==0:
+        return 0.
+    raw=pixels/scale
+    if not math.isfinite(raw) or raw<=0:
+        fail("LOD projected tolerance outside numeric range")
+    return 2.**math.floor(math.log2(raw))
 
 class SpatialRows:
     def __init__(self,rows):
         self.items=tuple((fid,label,g) for fid,label,gs in rows for g in gs)
         self.index=STRtree([g for _,_,g in self.items])
+        from shapely import get_num_coordinates
+        self.weight=sum(int(get_num_coordinates(g)) for _,_,g in self.items)
     def query(self,bounds):
         from shapely.geometry import box
         return tuple(self.items[int(i)] for i in sorted(self.index.query(box(*bounds))))

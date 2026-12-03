@@ -72,17 +72,17 @@ def namespace(value,prefix):
 def embed(compiled,box,prefix,definitions,elements):
     x,y,w,h=box
     d=compiled.display
-    scale=min(w/d.width,h/d.height)
+    scale=round(min(w/d.width,h/d.height),10)
     x+=(w-d.width*scale)/2;y+=(h-d.height*scale)/2
     definitions.extend(namespace(v,prefix) for v in d.definitions)
-    elements.append(f'<g transform="translate({num(x)} {num(y)}) scale({num(scale)})">'+
+    elements.append(f'<g transform="translate({num(x)} {num(y)}) scale({scale:.10f})">'+
                     "".join(namespace(v,prefix) for v in d.elements)+"</g>")
     return scale
 
-def physical_scale(compiled,scale):
+def physical_scale(compiled,scale,max_bar_points):
     cam=compiled.camera
     x=(cam.left+cam.right)/2;y=(cam.top+cam.bottom)/2
-    span=min(100.,(cam.right-cam.left)*.5)
+    span=min(100.,(cam.right-cam.left)*.5,max_bar_points/scale)
     try:
         a=inverse_xy(*cam.inverse(x-span/2,y),compiled.projection,compiled.meridian)
         b=inverse_xy(*cam.inverse(x+span/2,y),compiled.projection,compiled.meridian)
@@ -102,13 +102,7 @@ def scale_line(elements,scale,x,y,width):
         return
     bar=scale["bar_mm"]*PT
     # The physical bar is the same length as the sampled centre span on this page.
-    if bar>width*.35:
-        factor=width*.35/bar
-        bar*=factor
-        # Do not scale the physical/ground ratio by a different factor.
-        ground=scale["ground_metres"]*factor
-    else:
-        ground=scale["ground_metres"]
+    ground=scale["ground_metres"]
     elements.extend([line(x,y-3,x+bar,y-3,INK,1.1),line(x,y-6,x,y,INK,.7),line(x+bar,y-6,x+bar,y,INK,.7)])
     caption=f"Approx. 1:{scale['ratio']:,.0f} · {ground/1000:,.2f} km · local centre"
     caption,size=fit_text(caption,8,width-bar-9,"sans",6)
@@ -124,6 +118,8 @@ def build_pages(atlas,plan):
     m=bleed+plan.margin_mm*PT
     cw=w-2*m;bottom=h-m
     pages=[];used={};index=[]
+    index_capacity=max(1,int((bottom-(m+58)-28)//25))
+    index_count=math.ceil(len(plan.plates)/index_capacity)
     def shell(title,number):
         elements=[rect(0,0,w,h,"#ffffff"),rect(bleed,bleed,w-2*bleed,5,ACCENT)]
         elements.append(text(m,m+9,"AETHER ATLAS  /  PRINT EDITION",9,ACCENT))
@@ -149,12 +145,12 @@ def build_pages(atlas,plan):
         scene,_,_=state(atlas.project,plate.frame)
         comp=atlas.compile(plate.frame,"native")
         title=plate.title or f"{atlas.project.title} / {scene.id}"
-        number=i+2
+        number=i+1+index_count
         definitions=[];elements=shell(title,number)
         top=m+53;usable=bottom-top-28
         main_h=usable*.60 if plate.inset_extent is not None else usable-32
         s=embed(comp,(m,top,cw,main_h),"main-",definitions,elements)
-        main_scale=physical_scale(comp,s)
+        main_scale=physical_scale(comp,s,cw*.35)
         scale_line(elements,main_scale,m,top+main_h+11,cw)
         extent="Extent [W,S,E,N]: "+", ".join(f"{v:.4f}" for v in scene.map.extent)
         elements.append(text(m,top+main_h+24,extent,8,MUTED))
@@ -170,7 +166,7 @@ def build_pages(atlas,plan):
             iw=min(cw*.57,ih*960/540)
             elements.append(text(m,itop-3,"INSET / INDEPENDENT EXTENT",8,ACCENT))
             si=embed(inset,(m,itop,iw,ih),"inset-",definitions,elements)
-            inset_scale=physical_scale(inset,si)
+            inset_scale=physical_scale(inset,si,iw*.35)
             scale_line(elements,inset_scale,m,itop+ih+10,iw)
             note_x=m+iw+12;note_w=cw-iw-12
             yy=itop+12
@@ -187,28 +183,27 @@ def build_pages(atlas,plan):
               "source_ids":sorted(ids),"display_sha256":comp.metadata["display_sha256"]}
         pages.append(page("map",title,definitions,elements,info))
         index.append(info)
-    # Index can span pages. Reserve first page and keep numbering stable by
-    # using compact two-line entries, with up to 40 map plates.
-    idx_elements=shell("Map index",1)
-    y=m+58
-    idx_size=min(10,(bottom-y-28)/max(1,len(index)*2+1))
-    if idx_size<6:
-        fail("map index does not fit physical page; split atlas into volumes")
-    for item in index:
-        title,size=fit_text(f"{item['page']:02d}  {item['title']}",idx_size,cw,"sans",6)
-        idx_elements.append(text(m,y,title,size,INK))
-        y+=idx_size+1
-        coord=f"Frame {item['frame']} · {item['projection']} · "+", ".join(f"{v:.2f}" for v in item["extent"])
-        coord,size=fit_text(coord,idx_size*.9,cw,"sans",5.5)
-        idx_elements.append(text(m+8,y,coord,size,MUTED));y+=idx_size+2
-    all_pages=[page("index","Map index",[],idx_elements,{"kind":"index","page":1,"entries":index}),*pages]
+    index_pages=[]
+    for i in range(index_count):
+        idx_elements=shell("Map index" if i==0 else "Map index / continued",i+1)
+        y=m+58
+        entries=index[i*index_capacity:(i+1)*index_capacity]
+        for item in entries:
+            title,size=fit_text(f"{item['page']:02d}  {item['title']}",10,cw,"sans",6)
+            idx_elements.append(text(m,y,title,size,INK))
+            y+=11
+            coord=f"Frame {item['frame']} · {item['projection']} · "+", ".join(f"{v:.2f}" for v in item["extent"])
+            coord,size=fit_text(coord,9,cw,"sans",5.5)
+            idx_elements.append(text(m+8,y,coord,size,MUTED));y+=13
+        index_pages.append(page("index","Map index",[],idx_elements,{"kind":"index","page":i+1,"entries":entries}))
+    all_pages=[*index_pages,*pages]
     # Source appendix includes full wrapped provenance and page index.
     number=len(all_pages)+1
     elements=shell("Source appendix",number);y=m+60;records=[]
     def flush():
         nonlocal number,elements,y,records
         all_pages.append(page("sources","Source appendix",[],elements,{"kind":"sources","page":number,"source_ids":records}))
-        if len(all_pages)>=100:
+        if len(all_pages)>100:
             fail("print atlas exceeds 100-page budget")
         number+=1;elements=shell("Source appendix / continued",number);y=m+60;records=[]
     for sid,refs in sorted(used.items()):
@@ -233,11 +228,12 @@ def build_pages(atlas,plan):
     return all_pages,{"trim_mm":[pw,ph],"media_mm":[pw+2*plan.bleed_mm,ph+2*plan.bleed_mm],
                      "bleed_mm":plan.bleed_mm,"margin_mm":plan.margin_mm,"page_count":len(all_pages),
                      "project_sha256":atlas.project_hash,"plan":plan.model_dump(mode="json"),
+                     "sources":[atlas.sources[sid].model_dump(mode="json") for sid in sorted(used)],
                      "fonts":"Bundled Noto Sans/Serif outlines; OFL license, text not searchable in PDF"}
 
 def pdf_bytes(pages,meta):
     import skia
-    from pypdf import PdfReader,PdfWriter
+    from pypdf import PdfReader,PdfWriter,Transformation
     from pypdf.generic import RectangleObject
     stream=skia.DynamicMemoryWStream()
     metadata=skia.PDF.Metadata();metadata.fTitle="AetherAtlas print atlas";metadata.fCreator="AetherAtlas"
@@ -260,6 +256,14 @@ def pdf_bytes(pages,meta):
     raster_count=0
     for p,d in zip(reader.pages,pages):
         w,h=d.display.width,d.display.height
+        # Skia rounds the PDF media dimensions to integer points. Restore
+        # exact ISO physical size and translate its bottom-left coordinates
+        # so the rendered top-left layout and actual-scale lengths agree.
+        original_h=float(p.mediabox.height)
+        if abs(h-original_h)>1e-8:
+            p.add_transformation(Transformation().translate(0,h-original_h))
+        p.mediabox=RectangleObject([0,0,w,h])
+        p.cropbox=RectangleObject([0,0,w,h])
         p.trimbox=RectangleObject([bleed,bleed,w-bleed,h-bleed])
         p.bleedbox=RectangleObject([0,0,w,h])
         raster_count+=len(p.images)

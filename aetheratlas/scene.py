@@ -152,9 +152,12 @@ class Atlas:
                 rows=self.projected(dataset,kind,meridian,tolerance)
                 if lod:
                     rows=generalize(rows,lod,any(f.partition for f in self.data[dataset].values()))
-                self._spatial_cache[key]=SpatialRows(rows)
-                while len(self._spatial_cache)>4:
+                indexed=SpatialRows(rows)
+                if indexed.weight>MAX_VERTICES:
+                    fail("spatial index exceeds bounded vertex budget")
+                while self._spatial_cache and (len(self._spatial_cache)>=4 or indexed.weight+sum(x.weight for x in self._spatial_cache.values())>MAX_VERTICES):
                     self._spatial_cache.popitem(last=False)
+                self._spatial_cache[key]=indexed
             self._spatial_cache.move_to_end(key)
             return self._spatial_cache[key].query(bounds)
 
@@ -446,6 +449,12 @@ class Atlas:
                 nx,ny=x1-18*k,y0+22*k
                 occupied.append((nx-14*k,ny-20*k,nx+14*k,ny+20*k))
                 cartography.extend([rect(nx-14*k,ny-20*k,28*k,40*k,theme.paper,opacity=".88"),line(nx,ny,nx+11*k*math.sin(angle),ny-11*k*math.cos(angle),theme.ink,1.4*k),text(nx,ny+15*k,"N",8*k,theme.ink,anchor="middle")])
+                tag=f"Local E/N {distortion['east_scale']:.2f} / {distortion['north_scale']:.2f}"
+                tw=text_width(tag,7*k)
+                xx=x1-6*k-tw;yy=y0+52*k
+                if xx>=x0 and yy+3*k<y1:
+                    occupied.append((xx-3*k,yy-9*k,x1-3*k,yy+3*k))
+                    cartography.extend([rect(xx-3*k,yy-9*k,tw+6*k,12*k,theme.paper,opacity=".88"),text(xx,yy,tag,7*k,theme.ink)])
             except (ValueError,RuntimeError):
                 warnings.append("local distortion unavailable at camera centre")
         for priority,fid,x,y,label in sorted(label_candidates,key=lambda a:(-a[0],a[1],a[2],a[3])):
