@@ -192,6 +192,10 @@ def render_frame(display,format="png"):
         return display.svg()
     if format!="png":
         fail("format must be png or svg")
+    # Cinematic display lists explicitly composite their embedded raster planes.
+    # The original vector-only display path is unchanged.
+    if hasattr(display,"rasterize"):
+        return display.rasterize()
     import skia
     surface=skia.Surface(display.width,display.height)
     # Keep the SVG buffer alive for the entire DOM parse/render lifetime.

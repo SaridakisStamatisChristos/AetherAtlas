@@ -167,6 +167,9 @@ def label(x,y,value,size,width,color="#e9e9dc",kind="sans"):
     return text(x,y,s,sz,color,kind)
 
 class CinemaDisplay(DisplayList):
+    def rasterize(self):
+        from .cinema_raster import rasterize
+        return rasterize(self.svg(),self.width,self.height)
     def svg(self):
         return super().svg().replace(b'<svg xmlns="http://www.w3.org/2000/svg"',b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"',1)
 
@@ -252,7 +255,9 @@ class Cinema:
             e.append(label(pad,bottom-5,"AUTHALIC SPHERE · SCHEMATIC ROUTES",11,W-2*pad,"#d4b481"))
         elif s.kind=="relief":
             z,dx,dy=self.terrain_grid(s.id);t=s.terrain
-            rw=min(1600,max(64,round((W-2*pad)*scale)));rh=min(1600,max(64,round((bottom-top)*scale)))
+            pw,ph=(W-2*pad)*scale,(bottom-top)*scale
+            factor=min(1.,1600/max(pw,ph))
+            rw=max(64,round(pw*factor));rh=max(64,round(ph*factor))
             image,_,details=relief(z,dx,dy,rw,rh,azimuth=(t.azimuth+camera["longitude"])%360,elevation=t.elevation,exaggeration=t.exaggeration,near=t.near,far=t.far,zoom=camera["zoom"])
             e.append(element("image",x=pad,y=top,width=W-2*pad,height=bottom-top,**{"xlink:href":png_uri(image)}))
             meta.update(details,terrain=self.terrain[s.id][1])
