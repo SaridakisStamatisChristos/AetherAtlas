@@ -125,6 +125,8 @@ def edit_project(project:Project,command:dict)->Project:
     if scene is None or type(frame) is not int or not scene.start_frame<=frame<scene.end_frame:
         fail("timeline frame outside selected scene")
     target=command.get("target")
+    if any(l.locked and target==l.id+".progress" for l in scene.layers):
+        fail("unlock the route layer before editing its track")
     def put(t,at,value,easing):
         track=find_track(scene,t)
         key=Key(frame=at,value=value,easing=easing)

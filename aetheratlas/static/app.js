@@ -22,7 +22,8 @@ function updateUI(){
  s.layers.forEach((v,i)=>{const row=document.createElement('div');row.className='layer'+(i===selected?' active':'');row.tabIndex=0;
  const check=document.createElement('input');check.type='checkbox';check.checked=v.visible;check.setAttribute('aria-label','Visibility '+v.id);
  check.onclick=e=>{e.stopPropagation();edit(p=>p.scenes.find(z=>z.id===s.id).layers[i].visible=check.checked);};
- const label=document.createElement('span');label.textContent=(v.label||v.id)+' · '+v.type;row.append(check,label);row.onclick=()=>{selected=i;updateUI();};row.onkeydown=e=>{if(e.key==='Enter'){selected=i;updateUI();}};$('layers').append(row);});
+ const label=document.createElement('span');label.textContent=(v.label||v.id)+' · '+v.type;const lock=document.createElement('button');lock.type='button';lock.textContent=v.locked?'Locked':'Lock';lock.setAttribute('aria-label',(v.locked?'Unlock ':'Lock ')+v.id);lock.setAttribute('aria-pressed',String(!!v.locked));lock.onclick=e=>{e.stopPropagation();edit(p=>{p.scenes.find(z=>z.id===s.id).layers[i].locked=!v.locked;});};row.append(check,label,lock);row.onclick=()=>{selected=i;updateUI();};row.onkeydown=e=>{if(e.key==='Enter'){selected=i;updateUI();}};$('layers').append(row);});
+ $('up').disabled=!l||l.locked||selected===0||s.layers[selected-1]?.locked;$('down').disabled=!l||l.locked||selected>=s.layers.length-1||s.layers[selected+1]?.locked;$('remove').disabled=!l||l.locked;for(const id of ['layer-label','layer-status','layer-json','apply-layer'])$(id).disabled=!l||l.locked;
  $('layer-label').value=l?.label||'';$('layer-status').value=l?.status||'illustrative';$('layer-json').value=l?JSON.stringify(l,null,2):'';
  $('sources').replaceChildren();for(const a of doc.sources){const node=document.createElement('div');node.className='source';node.textContent=a.title+' · '+a.rights;$('sources').append(node);}
  const sid=$('source-select').value;options($('source-select'),doc.sources,sid||doc.sources[0]?.id);options($('import-source'),doc.sources,$('import-source').value||doc.sources[0]?.id);
@@ -57,7 +58,7 @@ async function commit(next,record=true){if(busy)return false;busy=true;try{
  }catch(e){message(e.message);return false;}finally{busy=false;}}
 function edit(fn){try{const p=clone(doc);fn(p);return commit(p);}catch(e){message(e.message);}}
 const editScene=fn=>edit(p=>fn(p.scenes.find(s=>s.id===scene().id)));
-const editLayer=fn=>editScene(s=>{if(s.layers[selected])fn(s.layers[selected]);});
+const editLayer=fn=>editScene(s=>{if(s.layers[selected]?.locked)throw Error('Unlock layer before editing');if(s.layers[selected])fn(s.layers[selected]);});
 async function timelineCommand(command){if(busy)return false;busy=true;try{
  const before=clone(doc);const res=await(await api('/api/timeline','POST',{revision,command:{scene:scene().id,frame,...command}})).json();
  undo.push(before);if(undo.length>32)undo.shift();redo=[];doc=res.project;revision=res.revision;updateUI();preview();return true;
@@ -75,16 +76,19 @@ $('extent').onchange=()=>{try{const v=JSON.parse($('extent').value);editScene(s=
 $('meridian').onchange=()=>editScene(s=>s.map.central_meridian=Number($('meridian').value));
 $('layer-label').onchange=()=>editLayer(l=>l.label=$('layer-label').value);
 $('layer-status').onchange=()=>editLayer(l=>l.status=$('layer-status').value);
-$('apply-layer').onclick=async()=>{try{const sid=scene().id,i=selected,v=await parseRaw('layer-json');edit(p=>p.scenes.find(s=>s.id===sid).layers[i]=v);}catch(e){message(e.message);}};
+$('apply-layer').onclick=async()=>{try{const sid=scene().id,lid=layer()?.id,v=await parseRaw('layer-json');edit(p=>{const s=p.scenes.find(s=>s.id===sid),i=s.layers.findIndex(l=>l.id===lid);if(i<0||s.layers[i].locked)throw Error('Layer missing or locked');s.layers[i]=v;});}catch(e){message(e.message);}};
 $('apply-project').onclick=async()=>{try{commit(await parseRaw('project-json'));}catch(e){message(e.message);}};
 $('source-select').onchange=()=>{const source=doc.sources.find(s=>s.id===$('source-select').value);$('source-json').value=JSON.stringify(source,null,2);};
 $('apply-source').onclick=async()=>{try{const old=$('source-select').value,v=await parseRaw('source-json');edit(p=>{p.sources[p.sources.findIndex(s=>s.id===old)]=v;});}catch(e){message(e.message);}};
 $('new-source').onclick=()=>{const id=prompt('Unique source ID');const title=prompt('Actual source title');const rights=prompt('Rights / license');const locator=prompt('Source locator (URL or archive reference)');if(id&&title&&rights&&locator)edit(p=>p.sources.push({id,title,rights,locator}));};
 $('scene-select').onchange=()=>setFrame(doc.scenes.find(s=>s.id===$('scene-select').value).start_frame);
-$('up').onclick=()=>{const i=selected;if(i>0){selected--;editScene(s=>[s.layers[i-1],s.layers[i]]=[s.layers[i],s.layers[i-1]]);}};
-$('down').onclick=()=>{const i=selected;if(i<scene().layers.length-1){selected++;editScene(s=>[s.layers[i+1],s.layers[i]]=[s.layers[i],s.layers[i+1]]);}};
-$('remove').onclick=()=>{const l=layer();if(l&&confirm('Remove layer '+l.id+'?'))editScene(s=>{s.layers.splice(selected,1);s.tracks=s.tracks.filter(t=>!t.target.startsWith(l.id+'.'));});};
+$('up').onclick=()=>{const i=selected;if(i>0&&!layer()?.locked&&!scene().layers[i-1].locked){selected--;editScene(s=>[s.layers[i-1],s.layers[i]]=[s.layers[i],s.layers[i-1]]);}};
+$('down').onclick=()=>{const i=selected;if(i<scene().layers.length-1&&!layer()?.locked&&!scene().layers[i+1].locked){selected++;editScene(s=>[s.layers[i+1],s.layers[i]]=[s.layers[i],s.layers[i+1]]);}};
+$('remove').onclick=()=>{const l=layer();if(l&&!l.locked&&confirm('Remove layer '+l.id+'?'))editScene(s=>{s.layers.splice(selected,1);s.tracks=s.tracks.filter(t=>!t.target.startsWith(l.id+'.'));});};
 $('import').onclick=async()=>{try{const file=$('import-file').files[0];if(!file)throw Error('Select a local GeoJSON file');if(file.size>9*1024*1024)throw Error('UI import cap 9 MiB; use CLI for larger files');const data=await file.text();const before=clone(doc);const res=await(await api('/api/import','POST',{geojson:data,id:$('import-id').value,source:$('import-source').value,role:$('import-role').value,revision})).json();undo.push(before);redo=[];doc=res.project;revision=res.revision;updateUI();preview();message('Dataset imported');}catch(e){message(e.message);}};
+$('import-srt').onclick=async()=>{if(busy)return;busy=true;try{const file=$('srt-file').files[0];if(!file||file.size>1024*1024)throw Error('Select UTF-8 SRT under 1 MiB');const replace=doc.scenes.some(s=>s.overlays.some(o=>o.type==='caption'));if(replace&&!confirm('Replace existing captions throughout film?'))return;
+ const before=clone(doc);const res=await(await api('/api/captions','POST',{revision,srt:await file.text(),source:$('import-source').value,replace})).json();
+ undo.push(before);if(undo.length>32)undo.shift();redo=[];doc=res.project;revision=res.revision;updateUI();preview();message('Captions imported at exact frame boundaries');}catch(e){message(e.message);}finally{busy=false;}};
 $('add-dataset').onclick=()=>{const d=doc.datasets.find(d=>d.id===$('dataset-select').value);if(!d)return;const id=prompt('New layer ID',d.id+'-layer');if(id)editScene(s=>s.layers.push({id,type:'geometry',dataset:d.id,role:d.role,source_ids:d.source_ids,status:d.role==='illustrative'?'illustrative':'unknown'}));};
 $('track-target').onchange=()=>{selectedKey=null;refreshKeys();};
 $('key').onclick=()=>timelineCommand({action:'set',target:$('track-target').value,value:Number($('track-value').value),easing:$('easing').value});
@@ -108,7 +112,7 @@ $('preview').onpointerup=async e=>{if(!drag)return;const p=coords(e),dx=p.x-drag
  if(Math.hypot(dx,dy)>8){const result=await(await api('/api/pan?'+q()+'&dx='+dx+'&dy='+dy)).json();await timelineCommand({action:'set-center',lon:result.lon,lat:result.lat,easing:'linear'});return;}
  picked=await(await api('/api/pick?'+q()+'&x='+p.x+'&y='+p.y)).json();$('pick').textContent=picked.longitude.toFixed(5)+', '+picked.latitude.toFixed(5)+' · '+picked.features.map(f=>f.feature).join(', ');
  if(mode==='point'){mode=null;const label=prompt('Point label');if(label===null)return;const source=prompt('Existing source ID',doc.sources[0]?.id);if(!source)return;
- editScene(s=>{let l=s.layers.find(z=>z.id==='authored-points');if(!l){l={id:'authored-points',type:'points',status:'illustrative',source_ids:[source],points:[]};s.layers.push(l);}l.source_ids=[...new Set([...l.source_ids,source])];l.points.push({id:'point-'+Date.now(),coordinates:[picked.longitude,picked.latitude],label});});}
+ editScene(s=>{let l=s.layers.find(z=>z.id==='authored-points');if(!l){l={id:'authored-points',type:'points',status:'illustrative',source_ids:[source],points:[]};s.layers.push(l);}if(l.locked)throw Error('Unlock authored point layer before editing');l.source_ids=[...new Set([...l.source_ids,source])];l.points.push({id:'point-'+Date.now(),coordinates:[picked.longitude,picked.latitude],label});});}
  else if(mode==='route'){mode=null;if(layer()?.type!=='route'){message('Select an existing route layer first');return;}editLayer(l=>l.route.push([picked.longitude,picked.latitude]));}
  else if(picked.features.length){const i=scene().layers.findIndex(l=>l.id===picked.features[0].layer);if(i>=0){selected=i;updateUI();}}
  }catch(e){message(e.message);}};

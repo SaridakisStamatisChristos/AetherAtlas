@@ -46,6 +46,11 @@ def parser():
     imp.add_argument("--id",required=True)
     imp.add_argument("--source",required=True)
     imp.add_argument("--role",choices=["modern-basemap","historical","illustrative","thematic"],default="illustrative")
+    srt=ds.add_parser("srt",help="import local UTF-8 captions mapped to film frames")
+    srt.add_argument("workspace")
+    srt.add_argument("file",type=Path)
+    srt.add_argument("--source",required=True)
+    srt.add_argument("--replace",action="store_true")
     csv=ds.add_parser("csv")
     csv.add_argument("workspace")
     csv.add_argument("file",type=Path)
@@ -115,6 +120,8 @@ def execute(args):
             _,rev=store.snapshot()
             if args.data_command=="import":
                 a,rev=store.import_geojson(args.file.read_bytes(),args.id,args.source,args.role,rev)
+            elif args.data_command=="srt":
+                a,rev=store.import_srt(args.file.read_bytes(),args.source,rev,replace=args.replace)
             else:
                 a,rev=store.import_csv(args.file.read_bytes(),args.scene,args.layer,args.id_column,args.value_column,args.source,rev)
             emit({"revision":rev,"project":a.project.id})

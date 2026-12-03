@@ -254,6 +254,7 @@ class Layer(StrictModel):
     id: Slug
     type: Literal["geometry", "territory", "claim", "route", "points", "choropleth", "symbols"]
     visible: bool = True
+    locked: bool = False
     dataset: Slug | None = None
     role: Literal["modern-basemap", "historical", "illustrative", "thematic"] | None = None
     label: str = Field(default="", max_length=160)
@@ -378,9 +379,10 @@ class Scene(StrictModel):
         if self.snapshot_fade_frames:
             if year_track is None or not any(l.type in ("territory","claim") for l in self.layers):
                 fail("snapshot fade requires a discrete history track and historical geometry")
-            if any(b.frame-a.frame<self.snapshot_fade_frames for a,b in zip(year_track.keys,year_track.keys[1:])):
+            changes=[b.frame for a,b in zip(year_track.keys,year_track.keys[1:]) if a.value!=b.value]
+            if any(b-a<self.snapshot_fade_frames for a,b in zip(changes,changes[1:])):
                 fail("snapshot transitions overlap")
-            if year_track.keys[-1].frame+self.snapshot_fade_frames>self.end_frame:
+            if changes and changes[-1]+self.snapshot_fade_frames>self.end_frame:
                 fail("snapshot transition exceeds scene end")
         routes = {f"{layer.id}.progress" for layer in self.layers if layer.type == "route"}
         targets = routes | {"camera.zoom", "camera.rotation", "camera.center_lon", "camera.center_lat", "history.year"}

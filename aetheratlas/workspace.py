@@ -88,6 +88,15 @@ class Workspace:
                     target.unlink(missing_ok=True)
                 raise
 
+    def import_srt(self,raw,source_id,expected,*,replace=False):
+        from .subtitles import import_captions
+        with self.lock:
+            atlas,rev=self.snapshot()
+            if rev!=expected:
+                raise RevisionConflict("stale revision")
+            edited=import_captions(atlas.project,raw,source_id,replace=replace)
+            return self.save(edited.model_dump(mode="json"),rev)
+
     def import_csv(self,raw,scene_id,layer_id,id_field,value_field,source_id,expected):
         if len(raw)>MAX_JSON:
             fail("CSV byte cap exceeded")

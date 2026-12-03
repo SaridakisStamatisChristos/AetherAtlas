@@ -209,7 +209,22 @@ def create_app(root,port=8765,*,test_host=None):
         data=decode(await request.body())
         if not isinstance(data,dict) or set(data)!={"text"} or not isinstance(data["text"],str):
             raise AtlasError("expected raw JSON text")
-        return {"value":decode(data["text"].encode("utf-8"))}
+        try:
+            raw=data["text"].encode("utf-8")
+        except UnicodeError:
+            raise AtlasError("invalid Unicode in raw editor")
+        return {"value":decode(raw)}
+
+    @app.post("/api/captions")
+    async def import_subtitles(request:Request):
+        data=decode(await request.body())
+        if not isinstance(data,dict) or set(data)!={"srt","source","revision","replace"} or not isinstance(data["srt"],str):
+            raise AtlasError("invalid caption import")
+        try:
+            raw=data["srt"].encode("utf-8")
+        except UnicodeError:
+            raise AtlasError("invalid caption Unicode")
+        return payload(*store.import_srt(raw,data["source"],data["revision"],replace=data["replace"]))
 
     @app.post("/api/import")
     async def import_data(request:Request):
