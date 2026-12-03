@@ -21,8 +21,17 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 ffmpeg
       - run: python -m pip install -e '.[dev]'
-      - run: python -m pytest -q tests/test_core.py
+      - run: python -m pytest -q tests
       - run: python tools/render_gallery.py
+      - run: python tools/write_schemas.py
+      - name: Archive exact source for supplemental local verification
+        if: always()
+        run: |
+          mkdir -p verification-output
+          git archive --format=zip --output=verification-output/source.zip HEAD
+      - name: Prepare supplemental CPython 3.13 Skia wheel
+        if: always()
+        run: 'python -m pip download --only-binary=:all: --platform manylinux_2_28_x86_64 --python-version 313 --implementation cp --abi cp313 --no-deps skia-python==138.0 -d verification-output/wheels'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -30,4 +39,7 @@ jobs:
           path: |
             verification-output/*.png
             verification-output/*.svg
+            verification-output/source.zip
+            verification-output/wheels/*.whl
+            schemas/*.json
           if-no-files-found: warn

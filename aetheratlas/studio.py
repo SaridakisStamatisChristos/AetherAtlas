@@ -197,9 +197,9 @@ def create_app(root,port=8765,*,test_host=None):
     @app.post("/api/import")
     async def import_data(request:Request):
         data=decode(await request.body())
-        if not isinstance(data,dict) or set(data)!={"geojson","id","source","role","revision"}:
+        if not isinstance(data,dict) or set(data)!={"geojson","id","source","role","revision"} or not isinstance(data.get("geojson"),str):
             raise AtlasError("invalid import request")
-        return payload(*store.import_geojson(canonical(data["geojson"]),data["id"],data["source"],data["role"],data["revision"]))
+        return payload(*store.import_geojson(data["geojson"].encode("utf-8"),data["id"],data["source"],data["role"],data["revision"]))
 
     @app.get("/api/preview")
     def preview(frame:int,revision:str,profile:str="draft"):

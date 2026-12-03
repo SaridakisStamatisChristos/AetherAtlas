@@ -199,6 +199,8 @@ def vertex_count(coords):
 
 
 def load_features(path, *, bundled=False, repairs=None):
+    if path.stat().st_size>MAX_DATA:
+        fail('dataset byte limit exceeded')
     if bundled and git_blob(path.read_bytes()) != '04811d72fff2701ec67587e30ad8942675b511e3':
         bundled=False
     data=read_json(path,MAX_DATA)
