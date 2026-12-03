@@ -1,12 +1,26 @@
-# Observed verification
-- Target repository initially empty, no workflows or branches. Initialized a README on main and created feature/aetheratlas-v1.
-- A0 pinned source/license reads succeeded. First CI run 47065518006 failed before jobs (YAML unquoted wheel-only option); fixed.
-- A0 run 47065613192: CPython 3.11 Skia wheel installed both OSes; Windows probe passed; Ubuntu failed import due to libEGL.so.1. Added Linux EGL/GL setup; no assertion removed.
-- Local sandbox has Python 3.13, GEOS, PROJ, Pillow and FFmpeg but no Skia, no direct GitHub or package network; GitHub Actions is the target-platform execution environment.
-- Natural Earth land and Noto fonts/license: target Git blob SHAs exactly match pinned upstream blobs (verified via GitHub create_blob return).
-- The newly generated geographic and temporal kernels have not yet been executed on the target revision. Do not treat file presence as PASS.
+# Verification evidence
 
-- A0 repair run 47065786693 passed on both OSes; Ubuntu plate visually inspected.
-- Scoped run 47067225514: 6 tests passed, 7 failed. Root causes: Natural Earth source ring 78 contains a zero-area spike at [-132.710008,54.040009], and Skia encodeToData requires quality argument. Source raw blob preserved. Explicit pinned-source-only GEOS repair with hashes/planar area delta and strict rejection for other imports; stable longitude offset arithmetic; PNG quality argument fixed. Reverification pending.
+- Initial repository empty; no prior CI. Initial README only on main. All application work remains on feature/aetheratlas-v1.
+- A0: 47065518006 YAML parse failure; repaired quoting. 47065613192 Windows pass/Linux missing libEGL; repaired Linux EGL/GL setup. [47065786693](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47065786693) Windows and Ubuntu pass; actual A0 plate visually reviewed.
+- [47067225514](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47067225514): 6 passed/7 failed; pinned land ring zero-area spike + Skia encoder signature. Exact source raw blob preserved and repair audited. [47067580992](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47067580992): 12 passed/1 failed SVG buffer lifetime; retained buffer.
+- [47069310300](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47069310300): scoped green after BT.709 metadata repair.
+- [47071416325](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47071416325): adaptive projection/provenance/resume/security audit repairs pass.
+- [47071815928](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47071815928): 30 tests pass; cited event and snapshot ghost tests; actual gallery inspected.
+- [47072956558](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47072956558) and [47073341083](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47073341083): resource and recovery repairs pass; 35 tests at latter revision.
+- [47073754372](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47073754372): browser install failed because ubuntu-latest moved to unsupported Ubuntu 26.04. Pinned Ubuntu 24.04 LTS.
+- [47074015797](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47074015797) and [47074224998](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47074224998): browser harness attempted CSP-blocked JS eval; application CSP preserved, harness switched to locator polling. Latter 37 tests passed including exact PTS, true color transfer and alpha; generated schema/example/preview files preserved from successful steps.
+- [47074689360](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47074689360), SHA 12701de1d0501f91dc0a30a61dbfad1cd9046854: **green**. 37 tests; actual Chromium edit/theme/undo/redo/pick/key/reload/export; independent simple geometry SVG parity; real 48-frame HD landscape and portrait clips; all six previews; real benchmark. [Evidence artifact](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47074689360/artifacts/15703521567).
 
-- Scoped run 47067580992: 12 passed, 1 failed. Pinned land normalization passed; Skia rejected one Mediterranean SVG despite the other examples passing. The temporary Python bytes buffer passed to MemoryStream could be released before SVGDOM parsing; retain bytes for render lifetime and reverify. Exact root cause remains provisional until retest.
+## Measured scoped performance
+Ubuntu 24.04 hosted runner, CPython 3.11, 127 Natural Earth land features, 5,143 vertices, seed 42. End-to-end compile + PNG, 24 sampled frames per profile; no comparator or SOTA throughput claim.
+
+| Profile | Median | p95 |
+|---|---:|---:|
+| 960x540 draft | 121.40 ms | 123.76 ms |
+| 1920x1080 HD | 171.28 ms | 184.27 ms |
+
+Cold Atlas construction 0.01819 s. Peak Python process RSS 135,921,664 bytes (does not include FFmpeg child RSS). Real 2 s landscape clip 10.07165 s; portrait 10.16367 s. 48 frames each, H.264, exact PTS, BT.709. No extrapolated speed asserted for a large map. Benchmark JSON in evidence artifact.
+
+Local supplementary CPython 3.13 Skia wheel was available, but local Chromium navigation was blocked by the host browser administrator policy; target Ubuntu Chromium CI succeeded independently. CPython 3.13 is not a supported release target. No external runtime bridge executed for OmO; native fallback was used.
+
+Full exact-revision Windows/Ubuntu matrix and 20 s HD sample are configured in release.yml. Read actual run results before claiming verification.
