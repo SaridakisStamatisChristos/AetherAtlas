@@ -60,16 +60,20 @@ class PreviewCache:
             self._misses+=1
         return value
 
-    def get(self,atlas,frame,profile="draft"):
+    def get(self,atlas,frame,profile="draft",*,checkpoint=lambda:None):
+        checkpoint()
         key=self.key(atlas,frame,profile)
         # One render at a time per studio. A concurrent same-key request will
         # observe the published entry, not allocate a duplicate frame buffer.
         with self._lock:
+            checkpoint()
             value=self._lookup(key)
             if value is not None:
                 return value
             compiled=atlas.compile(frame,profile)
+            checkpoint()  # A superseded compile need not encode its raster.
             value=Preview(render_frame(compiled.display),canonical(compiled.metadata))
+            checkpoint()  # Never publish a superseded result as current.
             if value.size<=self.max_bytes:
                 while self._entries and (len(self._entries)>=self.max_entries or self._bytes+value.size>self.max_bytes):
                     _,old=self._entries.popitem(last=False)

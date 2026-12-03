@@ -7,6 +7,8 @@ import statistics
 import time
 import os
 import importlib.metadata
+import cProfile
+import pstats
 from shapely import get_num_coordinates
 
 from aetheratlas.demo import create_example
@@ -65,6 +67,19 @@ def main():
             "cold_p50_ms":statistics.median(cold),"warm_p50_ms":statistics.median(warm),
             "cold_p95_ms":percentile(cold,.95),"warm_p95_ms":percentile(warm,.95),
             "cache":cache.stats(),"frame_hashes":expected}
+    # Separate instrumented cold sequential run: do not contaminate latency samples.
+    profile_atlas=Atlas(root)
+    profiler=cProfile.Profile()
+    profiler.enable()
+    for frame in frames:
+        render_frame(profile_atlas.compile(frame,"draft").display)
+    profiler.disable()
+    stats=pstats.Stats(profiler)
+    hot=[]
+    for (filename,line,name),(primitive,calls,self_s,cumulative_s,_) in sorted(stats.stats.items(),key=lambda x:x[1][2],reverse=True)[:30]:
+        hot.append({"file":Path(filename).name,"line":line,"function":name,"calls":calls,"self_seconds":self_s,"cumulative_seconds":cumulative_s})
+    (out/"cold-profile.json").write_bytes(canonical({"frames":frames,"profile":"draft","top_self_time":hot}))
+    print("ATLAS_L_PROFILE "+json.dumps(hot,ensure_ascii=True))
     report={"schema_version":1,"platform":platform.platform(),"machine":platform.machine(),
         "processor":platform.processor(),"logical_cpus":os.cpu_count(),"python":platform.python_version(),
         "dependencies":{n:importlib.metadata.version(n) for n in ("shapely","pyproj","skia-python","numpy")},

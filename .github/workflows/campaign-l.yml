@@ -20,11 +20,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 ffmpeg
       - run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]' -e ./adapters
       - run: python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools
-      - run: python -m pytest -q tests/test_l_preview_cache.py tests/test_studio.py tests/test_core.py
+      - run: python -m pytest -q tests/test_l_*.py tests/test_studio.py tests/test_core.py
       - run: python tools/l_preview_evidence.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: campaign-l-preview-benchmark
-          path: verification-l/preview-benchmark.json
+          path: |
+            verification-l/preview-benchmark.json
+            verification-l/cold-profile.json
+            verification-output/browser*
           if-no-files-found: warn

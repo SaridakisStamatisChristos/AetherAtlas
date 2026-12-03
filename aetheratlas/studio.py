@@ -1,6 +1,7 @@
 """Local-only authoring API, bounded requests, revision isolation and real export jobs."""
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 import threading
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
 from .geo import inverse_xy
@@ -18,6 +20,7 @@ from .video import Cancellation,Cancelled,render_video
 from .workspace import Workspace,RevisionConflict
 from .timeline import edit_project
 from .preview_cache import PreviewCache
+from .preview_queue import LatestPreview, PreviewSuperseded
 
 STATIC=Path(__file__).parent/"static"
 
@@ -138,6 +141,7 @@ def create_app(root,port=8765,*,test_host=None):
     store=Workspace(root)
     jobs=Jobs()
     previews=PreviewCache()
+    preview_queue=LatestPreview(previews)
     token=secrets.token_urlsafe(32)
     hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     if test_host:
@@ -148,9 +152,11 @@ def create_app(root,port=8765,*,test_host=None):
     app.state.workspace=store
     app.state.jobs=jobs
     app.state.previews=previews
+    app.state.preview_queue=preview_queue
 
     @app.on_event("shutdown")
     def shutdown():
+        preview_queue.close()
         jobs.close()
         previews.clear()
 
@@ -238,12 +244,27 @@ def create_app(root,port=8765,*,test_host=None):
         return payload(*store.import_geojson(data["geojson"].encode("utf-8"),data["id"],data["source"],data["role"],data["revision"]))
 
     @app.get("/api/preview")
-    def preview(frame:int,revision:str,profile:str="draft"):
+    async def preview(request:Request,frame:int,revision:str,profile:str="draft"):
         if profile!="draft":
             raise AtlasError("interactive preview only supports draft profile")
-        atlas,rev=snapshot(revision)
-        entry=previews.get(atlas,frame,profile)
-        snapshot(rev)  # Reject a revision changed during rendering.
+        atlas,rev=await run_in_threadpool(snapshot,revision)
+        if not 0<=frame<atlas.project.settings.frames:
+            raise AtlasError("frame outside project")
+        work=preview_queue.submit(atlas,frame,profile)
+        future=asyncio.wrap_future(work.future)
+        try:
+            while not future.done():
+                await asyncio.wait((future,),timeout=.05)
+                if not future.done() and await request.is_disconnected():
+                    preview_queue.cancel(work)
+                    break
+            entry=await future
+        except PreviewSuperseded as exc:
+            raise RevisionConflict(str(exc)) from exc
+        except asyncio.CancelledError:
+            preview_queue.cancel(work)
+            raise
+        await run_in_threadpool(snapshot,rev)
         return Response(entry.png,media_type="image/png",headers={"X-Atlas-Revision":rev})
 
     @app.get("/api/inspect")

@@ -1,10 +1,10 @@
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=atlas-session]').content;
-let doc,revision,frame=0,selected=0,generation=0,undo=[],redo=[],busy=false,play=false,job=null,picked=null,drag=null,mode=null,previewPending=false,dropped=0,selectedKey=null;
+let doc,revision,frame=0,selected=0,generation=0,undo=[],redo=[],busy=false,play=false,job=null,picked=null,drag=null,mode=null,previewPending=false,previewController=null,dropped=0,selectedKey=null;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const message=x=>{$('status').textContent=String(x);};
-async function api(url,method='GET',body){
-  const res=await fetch(url,{method,headers:{'X-Atlas-Session':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+async function api(url,method='GET',body,signal){
+  const res=await fetch(url,{method,signal,headers:{'X-Atlas-Session':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   if(!res.ok){let detail;try{detail=(await res.json()).detail;}catch{detail=res.statusText;}throw Error(typeof detail==='string'?detail:JSON.stringify(detail));}
   return res;
 }
@@ -56,16 +56,17 @@ function renderRuler(){
 }
 $('ruler').onclick=e=>{const b=$('ruler').getBoundingClientRect();setFrame(Math.round(((e.clientX-b.left)/b.width*1000-8)/984*doc.settings.frames));};
 async function preview(){
- if(previewPending){dropped++;$('drops').textContent=dropped+' superseded frames';return;}
+ if(previewPending){dropped++;$('drops').textContent=dropped+' superseded frames';if(play)return;previewController?.abort();}
  previewPending=true;const g=++generation,rev=revision,f=frame;
- try{const response=await api('/api/preview?'+new URLSearchParams({frame:String(f),revision:rev}));
+ const controller=new AbortController();previewController=controller;
+ try{const response=await api('/api/preview?'+new URLSearchParams({frame:String(f),revision:rev}),'GET',undefined,controller.signal);
  const blob=await response.blob();if(g!==generation||rev!==revision||f!==frame)return;
  const url=URL.createObjectURL(blob),old=$('preview').src;$('preview').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
- const info=await (await api('/api/inspect?'+new URLSearchParams({frame:String(f),revision:rev}))).json();
+ const info=await (await api('/api/inspect?'+new URLSearchParams({frame:String(f),revision:rev}),'GET',undefined,controller.signal)).json();
  if(g===generation&&f===frame&&rev===revision){message('Frame '+f+' · '+info.year_label+' · '+info.hidden_labels.length+' hidden labels · '+info.warnings.length+' warnings');
  const lines=[info.year_label+' · '+info.projection,'Sources: '+info.source_ids.join(', '),...Object.entries(info.evaluated_tracks||{}).map(([k,v])=>k+': '+Number(v).toFixed(5)),...(info.claim_legend||[]).map(v=>'Claim: '+v.group+' / '+v.status),...(info.symbol_legend||[]).map(v=>'Symbol: '+v.layer+' / '+v.unit),...info.warnings];
  $('frame-detail').textContent=lines.join('\n');}
- }catch(e){if(g===generation)message(e.message);}finally{previewPending=false;if(f!==frame||rev!==revision)preview();}
+ }catch(e){if(g===generation&&e.name!=='AbortError')message(e.message);}finally{if(g===generation){previewPending=false;previewController=null;if(f!==frame||rev!==revision)preview();}}
 }
 function setFrame(v){frame=Math.max(0,Math.min(doc.settings.frames-1,v));updateUI();preview();}
 async function load(){const res=await(await api('/api/project')).json();doc=res.project;revision=res.revision;undo=[];redo=[];frame=Math.min(frame,doc.settings.frames-1);updateUI();preview();}
