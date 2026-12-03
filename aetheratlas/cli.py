@@ -56,6 +56,8 @@ def parser():
     configure_exchange(sub)
     from .script_plan import configure as configure_script
     configure_script(sub)
+    from .local_narration import configure as configure_narration
+    configure_narration(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -175,6 +177,9 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="narration":
+        from .local_narration import execute as execute_narration
+        emit(execute_narration(args))
     elif cmd=="script":
         from .script_plan import execute as execute_script
         emit(execute_script(args))

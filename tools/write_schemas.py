@@ -22,3 +22,6 @@ from aetheratlas.cinematic import Film
 
 from aetheratlas.script_plan import Script
 (root/"documentary-script-v1.json").write_bytes(canonical(Script.model_json_schema()))
+
+from aetheratlas.local_narration import VoiceLock
+(root/"voice-lock-v1.json").write_bytes(canonical(VoiceLock.model_json_schema()))
