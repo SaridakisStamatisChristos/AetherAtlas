@@ -67,7 +67,15 @@ raise SystemExit(main(sys.argv[1:]))
     if CAMPAIGN_G:
         cli("pack","list")
         cli("render","test-project","--profile","draft","--lod-pixels",".5","--out","lod.png")
-        cli("print","test-project","--out","print-output")
+        # Reproduce the actual Windows redirected-console failure on every OS,
+        # under the same isolated interpreter and network audit guard.
+        legacy_guard="import sys; sys.stdout.reconfigure(encoding='cp1252', errors='strict')\\n"+guard
+        result=subprocess.run([str(python),"-I","-c",legacy_guard,"print","test-project","--out","print-output"],
+                              cwd=temp,env=env,check=True,stdout=subprocess.PIPE)
+        printed=json.loads(result.stdout.decode("cp1252"))
+        assert any("Αθήνα" in p.get("title","") for p in printed["pages"])
+        manifest=json.loads((temp/"print-output/print.json").read_text(encoding="utf-8"))
+        assert printed==manifest
         run([python,"-I","-c","import rasterio,numpy as np; from rasterio.transform import from_origin; d=rasterio.open('dem.tif','w',driver='GTiff',width=4,height=4,count=1,dtype='float32',crs='EPSG:32634',transform=from_origin(500000,4000000,10,10)); d.write(np.arange(16,dtype=np.float32).reshape(4,4),1);d.close()"],cwd=temp,env=env)
         cli("terrain","prepare","dem.tif","terrain-pack","--license","Original synthetic test","--locator","offline fixture","--datum","local test datum")
         cli("terrain","render","terrain-pack","--epsg","32634","--bounds","500000","3999960","500040","4000000","--width","4","--height","4","--out","terrain.png","--contours","5")

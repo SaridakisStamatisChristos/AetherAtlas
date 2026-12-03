@@ -20,7 +20,17 @@ from .workspace import Workspace,package_workspace
 
 
 def emit(value):
-    print(json.dumps(value,ensure_ascii=False,indent=2,default=str))
+    # Redirected Windows stdout may use a legacy code page, even under -I.
+    # Preflight the complete JSON before writing any bytes: if Unicode is not
+    # representable, escape it losslessly instead of failing after publication.
+    payload=json.dumps(value,ensure_ascii=False,indent=2,default=str)
+    encoding=getattr(sys.stdout,"encoding",None)
+    if encoding:
+        try:
+            payload.encode(encoding,errors="strict")
+        except UnicodeEncodeError:
+            payload=json.dumps(value,ensure_ascii=True,indent=2,default=str)
+    print(payload)
 
 
 def parser():
