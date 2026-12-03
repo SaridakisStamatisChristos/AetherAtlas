@@ -50,7 +50,7 @@ def test_real_cli_import_and_disable_recover(tmp_path):
 
 
 @pytest.mark.parametrize("changes,match",[
-    ({"api_version":2},"API version"),({"capability":"projection"},"capability"),
+    ({"api_version":2},"API version"),({"capability":"unknown"},"capability"),
     ({"enabled":False},"disabled"),({"version":"latest"},"version"),
     ({"entry":"../reader.py"},"filename"),({"dependencies":{}},"dependencies"),
     ({"sha256":"0"*64},"script SHA-256")])
