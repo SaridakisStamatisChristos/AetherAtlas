@@ -323,20 +323,21 @@ def project_geometry(g,kind,meridian=0,tolerance=500.0):
             out=LineString(projected_coords(list(p.coords),proj,tolerance))
         else:
             out=transform(proj,p)
+        if not out.is_valid and kind=="orthographic" and p.geom_type=="Polygon":
+            # The map is injective inside the open hemisphere. Chord
+            # approximations near its limb can intersect even when the source
+            # is valid. Refine the geometry itself, never repair/change its area.
+            for i in range(1,6):
+                finer=tolerance/(8**i)
+                out=Polygon(projected_coords(list(p.exterior.coords),proj,finer),
+                            [projected_coords(list(h.coords),proj,finer) for h in p.interiors])
+                if out.is_valid:
+                    break
         if not out.is_valid:
-            # At the orthographic pole/horizon exact longitude arcs can collapse
-            # to zero-dimensional artifacts. Accept only a bounded polygonal repair.
-            if kind!="orthographic" or out.geom_type!="Polygon":
-                fail(f"invalid projected geometry: {explain_validity(out)}")
-            fixed=make_valid(out)
-            poly=[p for p in parts(fixed) if p.geom_type=="Polygon"]
-            if abs(sum(p.area for p in poly)-out.area)>max(.01,abs(out.area)*1e-10):
-                fail("orthographic horizon repair changes area materially")
-            yield from poly
-        elif out.geom_type=="Polygon" and out.area==0:
+            fail(f"invalid projected geometry: {explain_validity(out)}")
+        if out.geom_type=="Polygon" and out.area==0:
             continue
-        else:
-            yield out
+        yield out
 
 
 @dataclass(frozen=True)
@@ -544,14 +545,17 @@ def projected_envelope(kind,meridian,extent):
     if s<0<n:
         boundary.extend([(w,0),(e,0)])
     pts=[project_xy(x,y,kind,meridian) for x,y in boundary]
-    if kind not in CRS:
+    if kind not in CRS and kind!="robinson":
         # Adaptive envelope sampling over the clipped extent boundary, plus
         # conservative metre padding for curvature between sampled points.
         edge=[(x-meridian,y) for x,y in [(w,s),(e,s),(e,n),(w,n),(w,s)]]
         pts+=projected_coords(edge,transformers(kind)[0].transform,.5)
         pad=1.
     else:
-        pad=0.
+        # Robinson horizontal extent is monotone in |latitude|; its tabulated
+        # coefficients have small discontinuities at five-degree knots. Exact
+        # corners/equator already bound the envelope; do not recurse at knots.
+        pad=1. if kind=="robinson" else 0.
     return min(x for x,y in pts)-pad,max(x for x,y in pts)+pad,min(y for x,y in pts)-pad,max(y for x,y in pts)+pad
 
 
