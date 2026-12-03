@@ -60,6 +60,8 @@ def parser():
     configure_narration(sub)
     from .extensions import configure as configure_extensions
     configure_extensions(sub)
+    from .render_jobs import configure as configure_jobs
+    configure_jobs(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -200,6 +202,9 @@ def execute(args):
     elif cmd=="extension":
         from .extensions import execute as execute_extension
         emit(execute_extension(args))
+    elif cmd=="render-job":
+        from .render_jobs import execute as execute_jobs
+        emit(execute_jobs(args))
     elif cmd=="print":
         from .print_atlas import export,PrintPlan
         from .project import read_json
