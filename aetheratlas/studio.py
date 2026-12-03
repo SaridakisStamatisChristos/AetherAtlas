@@ -17,6 +17,7 @@ from .render import render_frame
 from .video import Cancellation,Cancelled,render_video
 from .workspace import Workspace,RevisionConflict
 from .timeline import edit_project
+from .preview_cache import PreviewCache
 
 STATIC=Path(__file__).parent/"static"
 
@@ -136,6 +137,7 @@ def decode(raw):
 def create_app(root,port=8765,*,test_host=None):
     store=Workspace(root)
     jobs=Jobs()
+    previews=PreviewCache()
     token=secrets.token_urlsafe(32)
     hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     if test_host:
@@ -145,10 +147,12 @@ def create_app(root,port=8765,*,test_host=None):
     app.state.session=token
     app.state.workspace=store
     app.state.jobs=jobs
+    app.state.previews=previews
 
     @app.on_event("shutdown")
     def shutdown():
         jobs.close()
+        previews.clear()
 
     @app.exception_handler(AtlasError)
     def invalid(request,exc):
@@ -238,13 +242,16 @@ def create_app(root,port=8765,*,test_host=None):
         if profile!="draft":
             raise AtlasError("interactive preview only supports draft profile")
         atlas,rev=snapshot(revision)
-        compiled=atlas.compile(frame,profile)
-        return Response(render_frame(compiled.display),media_type="image/png",headers={"X-Atlas-Revision":rev})
+        entry=previews.get(atlas,frame,profile)
+        snapshot(rev)  # Reject a revision changed during rendering.
+        return Response(entry.png,media_type="image/png",headers={"X-Atlas-Revision":rev})
 
     @app.get("/api/inspect")
     def inspect(frame:int,revision:str):
-        atlas,_=snapshot(revision)
-        return atlas.compile(frame,"draft").metadata
+        atlas,rev=snapshot(revision)
+        metadata=previews.inspect(atlas,frame,"draft")
+        snapshot(rev)
+        return Response(metadata,media_type="application/json")
 
     @app.get("/api/pick")
     def pick(frame:int,revision:str,x:float,y:float):
