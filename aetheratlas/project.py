@@ -183,9 +183,10 @@ def position(p: list[float]):
 
 
 class MapSpec(StrictModel):
-    projection: Literal["equirectangular", "mercator", "equal-earth"] = "equirectangular"
+    projection: Literal["equirectangular", "mercator", "equal-earth", "albers", "lambert-conformal", "robinson", "orthographic"] = "equirectangular"
     extent: list[Number] = Field(min_length=4, max_length=4)
     central_meridian: Number = Field(default=0, ge=-180, le=180)
+    projection_parameters: dict[str, Number] = Field(default_factory=dict, max_length=3)
 
     @model_validator(mode="after")
     def bounds(self):
@@ -195,6 +196,14 @@ class MapSpec(StrictModel):
             fail("extent must be ordered within the selected meridian and latitude domain")
         if self.projection == "mercator" and (s < -85.05112878 or n > 85.05112878):
             fail("Mercator extent exceeds cutoff")
+        from .geo import projection_key, transformers, domain
+        key=projection_key(self)
+        limit,cutoff=domain(key)
+        if self.projection in ("albers","lambert-conformal") and (s < -cutoff or n > cutoff):
+            fail("regional extent exceeds supported non-polar domain")
+        if e<=m-limit or w>=m+limit:
+            fail("extent outside visible hemisphere")
+        transformers(key)
         return self
 
 
@@ -409,10 +418,10 @@ class Scene(StrictModel):
                 if track.target == "camera.zoom" and not 0.05 <= key.value <= 100:
                     fail("camera zoom outside [0.05,100]")
                 if track.target == "camera.center_lat":
-                    cutoff=85.05112878 if self.map.projection=="mercator" else 90
+                    cutoff=85.05112878 if self.map.projection=="mercator" else 89.5 if self.map.projection in ("albers","lambert-conformal") else 90
                     if not -cutoff <= key.value <= cutoff:
                         fail("camera latitude outside projection domain")
-                if track.target == "camera.center_lon" and not self.map.central_meridian-180 <= key.value <= self.map.central_meridian+180:
+                if track.target == "camera.center_lon" and not self.map.central_meridian-(90 if self.map.projection=="orthographic" else 180) <= key.value <= self.map.central_meridian+(90 if self.map.projection=="orthographic" else 180):
                     fail("camera longitude outside seam domain")
                 if track.target == "history.year" and (not key.value.is_integer() or key.easing != "step"):
                     fail("historical year track requires integer values and step easing")

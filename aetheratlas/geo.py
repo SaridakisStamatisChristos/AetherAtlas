@@ -5,7 +5,8 @@ import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from pyproj import Geod, Transformer, network
+from pyproj import Geod, Transformer, CRS as ProjCRS, network
+from pyproj.exceptions import ProjError
 from shapely import affinity, make_valid, coverage_is_valid
 from shapely.geometry import Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, box
 from shapely.ops import transform, unary_union
@@ -128,15 +129,15 @@ def parts(g):
         yield g
 
 
-def seam_parts(g, meridian=0, cutoff=90):
+def seam_parts(g, meridian=0, cutoff=90, lon_limit=180):
     """Translate periodic components and retain dimension-preserving intersections."""
-    clip = box(-180,-cutoff,180,cutoff)
+    clip = box(-lon_limit,-cutoff,lon_limit,cutoff)
     for part in parts(g):
         shifted = affinity.translate(part,xoff=-meridian)
         lo,_,hi,_ = shifted.bounds
         if part.geom_type=="Point":
             x=(shifted.x+180)%360-180
-            if abs(shifted.y)<=cutoff:
+            if abs(shifted.y)<=cutoff and abs(x)<=lon_limit:
                 yield Point(x,shifted.y)
             continue
         for k in range(math.ceil((-180-hi)/360),math.floor((180-lo)/360)+1):
@@ -146,29 +147,112 @@ def seam_parts(g, meridian=0, cutoff=90):
                     yield piece
 
 
-@lru_cache(maxsize=6)
-def transformers(kind):
-    if kind not in CRS:
-        fail(f"unknown projection {kind}")
-    return (Transformer.from_crs(4326,CRS[kind],always_xy=True,force_over=True),
-            Transformer.from_crs(CRS[kind],4326,always_xy=True,force_over=True))
+AUTHALIC_RADIUS=6371007.1809
+REGIONAL=("albers","lambert-conformal")
+CATALOG=(*CRS,"robinson","orthographic",*REGIONAL)
 
+def projection_key(spec):
+    """Hashable, canonical allowlisted projection identity; never parse arbitrary PROJ strings."""
+    kind=spec.projection
+    params=spec.projection_parameters
+    if kind not in CATALOG:
+        fail("unknown projection")
+    if kind not in REGIONAL:
+        if params:
+            fail("this projection has no configurable regional parameters")
+        return kind
+    if set(params)-{"lat_0","lat_1","lat_2"}:
+        fail("unsupported projection parameter")
+    values=[params.get("lat_0",35.),params.get("lat_1",20.),params.get("lat_2",50.)]
+    if any(type(x) not in (int,float) or not math.isfinite(x) or abs(x)>=89 for x in values):
+        fail("regional latitude parameters must be finite and strictly inside ±89 degrees")
+    if abs(values[1]+values[2])<1e-6 or abs(values[1]-values[2])<1e-6:
+        fail("regional standard parallels must be distinct and not opposite")
+    return kind+":" + ":".join(format(float(v),".17g") for v in values)
+
+def domain(kind):
+    family=kind.split(":")[0]
+    return (90 if family=="orthographic" else 180,
+            CUTOFF if family=="mercator" else 89.5 if family in REGIONAL else 90)
+
+@lru_cache(maxsize=64)
+def transformers(kind):
+    family=kind.split(":")[0]
+    if kind in CRS:
+        target=CRS[kind]
+    elif kind=="robinson":
+        target=ProjCRS.from_proj4("+proj=robin +lon_0=0 +datum=WGS84 +units=m +type=crs")
+    elif kind=="orthographic":
+        target=ProjCRS.from_proj4(f"+proj=ortho +lat_0=0 +lon_0=0 +R={AUTHALIC_RADIUS} +units=m +type=crs")
+    elif family in REGIONAL and len(kind.split(":"))==4:
+        try:
+            lat0,lat1,lat2=map(float,kind.split(":")[1:])
+        except ValueError:
+            fail("invalid regional projection key")
+        if any(not math.isfinite(v) or abs(v)>=89 for v in (lat0,lat1,lat2)) or abs(lat1+lat2)<1e-6 or abs(lat1-lat2)<1e-6:
+            fail("invalid regional projection parameters")
+        proj="aea" if family=="albers" else "lcc"
+        target=ProjCRS.from_proj4(f"+proj={proj} +lat_0={lat0} +lat_1={lat1} +lat_2={lat2} +lon_0=0 +datum=WGS84 +units=m +type=crs")
+    else:
+        fail(f"unknown projection {kind}")
+    try:
+        return (Transformer.from_crs(4326,target,always_xy=True,force_over=True),
+                Transformer.from_crs(target,4326,always_xy=True,force_over=True))
+    except ProjError as exc:
+        fail(f"projection construction failed: {exc}")
 
 def project_xy(lon,lat,kind,meridian=0):
-    x = lon-meridian
-    if not -180 <= x <= 180 or not -90 <= lat <= 90:
+    x=lon-meridian
+    limit,cutoff=domain(kind)
+    if not -limit<=x<=limit or not -cutoff<=lat<=cutoff:
         fail("projection coordinate outside selected domain")
-    if kind == "mercator" and abs(lat)>CUTOFF:
-        fail("Mercator latitude exceeds cutoff")
-    return transformers(kind)[0].transform(x,lat,errcheck=True)
-
+    try:
+        a,b=transformers(kind)[0].transform(x,lat,errcheck=True)
+    except ProjError as exc:
+        fail(f"forward projection failed: {exc}")
+    if not (math.isfinite(a) and math.isfinite(b)):
+        fail("nonfinite projected coordinate")
+    return a,b
 
 def inverse_xy(x,y,kind,meridian=0):
-    a,b = transformers(kind)[1].transform(x,y,errcheck=True)
-    if not (math.isfinite(a) and math.isfinite(b) and abs(a)<=180+1e-7 and abs(b)<=90+1e-7):
+    limit,cutoff=domain(kind)
+    try:
+        a,b=transformers(kind)[1].transform(x,y,errcheck=True)
+    except ProjError as exc:
+        fail(f"inverse outside geographic domain: {exc}")
+    if not (math.isfinite(a) and math.isfinite(b) and abs(a)<=limit+1e-7 and abs(b)<=cutoff+1e-7):
         fail("inverse outside geographic domain")
+    a=min(limit,max(-limit,a));b=min(cutoff,max(-cutoff,b))
+    # Reject branches outside the visible domain or ambiguous inverse image.
+    px,py=project_xy(a,b,kind)
+    if math.hypot(px-x,py-y)>max(.1,math.hypot(x,y)*1e-7):
+        fail("inverse failed forward consistency")
     return ((a+meridian+180)%360-180,b)
 
+def local_distortion(lon,lat,kind,meridian=0):
+    """Finite-difference local Jacobian against WGS84 ground distance.
+    Report directional scale, area scale and convergence, not a global map scale.
+    """
+    if abs(lat)>=89:
+        fail("distortion undefined at pole")
+    def projected(lon,lat):
+        x=(lon-meridian+180)%360-180+meridian
+        return project_xy(x,lat,kind,meridian)
+    def vector(az):
+        a,b,_=GEOD.fwd(lon,lat,az,50)
+        c,d,_=GEOD.fwd(lon,lat,az+180,50)
+        x,y=projected(a,b);X,Y=projected(c,d)
+        return ((x-X)/100,(y-Y)/100)
+    e,n=vector(90),vector(0)
+    se,sn=math.hypot(*e),math.hypot(*n)
+    if not se or not sn:
+        fail("singular local distortion")
+    det=e[0]*n[1]-e[1]*n[0]
+    theta=math.degrees(math.acos(max(-1,min(1,(e[0]*n[0]+e[1]*n[1])/(se*sn)))))
+    return {"east_scale":se,"north_scale":sn,"area_scale":abs(det),"angle_degrees":theta,
+            "north_convergence_degrees":math.degrees(math.atan2(n[0],n[1])),
+            "equal_area":kind=="equal-earth" or kind.startswith("albers:"),
+            "method":"WGS84 central differences, 100 m"}
 
 def densify(coords,step=1.0):
     result=[]
@@ -227,16 +311,32 @@ def project_geometry(g,kind,meridian=0,tolerance=500.0):
     if not math.isfinite(tolerance) or tolerance<=0:
         fail("invalid projection sampling tolerance")
     proj=transformers(kind)[0].transform
-    for p in seam_parts(g,meridian,CUTOFF if kind=="mercator" else 90):
-        if p.geom_type=="Polygon":
+    limit,cutoff=domain(kind)
+    for p in seam_parts(g,meridian,cutoff,limit):
+        if kind=="equirectangular":
+            # Affine in lon/lat on each seam part; no curved edge to sample.
+            out=transform(proj,p)
+        elif p.geom_type=="Polygon":
             out=Polygon(projected_coords(list(p.exterior.coords),proj,tolerance),
                         [projected_coords(list(h.coords),proj,tolerance) for h in p.interiors])
         elif p.geom_type=="LineString":
             out=LineString(projected_coords(list(p.coords),proj,tolerance))
         else:
             out=transform(proj,p)
+        if not out.is_valid and kind=="orthographic" and p.geom_type=="Polygon":
+            # The map is injective inside the open hemisphere. Chord
+            # approximations near its limb can intersect even when the source
+            # is valid. Refine the geometry itself, never repair/change its area.
+            for i in range(1,6):
+                finer=tolerance/(8**i)
+                out=Polygon(projected_coords(list(p.exterior.coords),proj,finer),
+                            [projected_coords(list(h.coords),proj,finer) for h in p.interiors])
+                if out.is_valid:
+                    break
         if not out.is_valid:
             fail(f"invalid projected geometry: {explain_validity(out)}")
+        if out.geom_type=="Polygon" and out.area==0:
+            continue
         yield out
 
 
@@ -435,17 +535,34 @@ class Camera:
 @lru_cache(maxsize=128)
 def projected_envelope(kind,meridian,extent):
     w,s,e,n=extent
+    limit,cutoff=domain(kind)
+    w=max(w,meridian-limit);e=min(e,meridian+limit)
+    s=max(s,-cutoff);n=min(n,cutoff)
+    if not w<e or not s<n:
+        fail("extent has no area in projection domain")
     boundary=densify([(w,s),(e,s),(e,n),(w,n),(w,s)],0.5)
     # Equal Earth reaches maximal horizontal extent at the equator.
     if s<0<n:
         boundary.extend([(w,0),(e,0)])
     pts=[project_xy(x,y,kind,meridian) for x,y in boundary]
-    return min(x for x,y in pts),max(x for x,y in pts),min(y for x,y in pts),max(y for x,y in pts)
+    if kind not in CRS and kind!="robinson":
+        # Adaptive envelope sampling over the clipped extent boundary, plus
+        # conservative metre padding for curvature between sampled points.
+        edge=[(x-meridian,y) for x,y in [(w,s),(e,s),(e,n),(w,n),(w,s)]]
+        pts+=projected_coords(edge,transformers(kind)[0].transform,.5)
+        pad=1.
+    else:
+        # Robinson horizontal extent is monotone in |latitude|; its tabulated
+        # coefficients have small discontinuities at five-degree knots. Exact
+        # corners/equator already bound the envelope; do not recurse at knots.
+        pad=1. if kind=="robinson" else 0.
+    return min(x for x,y in pts)-pad,max(x for x,y in pts)+pad,min(y for x,y in pts)-pad,max(y for x,y in pts)+pad
 
 
 def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None,projected_center=None,plate_bottom=None):
     w,s,e,n=spec.extent
-    xmin,xmax,ymin,ymax=projected_envelope(spec.projection,spec.central_meridian,tuple(spec.extent))
+    kind=projection_key(spec)
+    xmin,xmax,ymin,ymax=projected_envelope(kind,spec.central_meridian,tuple(spec.extent))
     left,right=width*.05,width*.95
     top,bottom=height*.19,height*(plate_bottom if plate_bottom is not None else .70 if height>width else .83)
     angle=math.radians(rotation)
@@ -456,7 +573,7 @@ def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=No
     cx,cy=(xmin+xmax)/2,(ymin+ymax)/2
     if center_lon is not None or center_lat is not None:
         cx,cy=project_xy(center_lon if center_lon is not None else (w+e)/2,
-                         center_lat if center_lat is not None else (s+n)/2,spec.projection,spec.central_meridian)
+                         center_lat if center_lat is not None else (s+n)/2,kind,spec.central_meridian)
     if projected_center is not None:
         cx,cy=projected_center
     return Camera(cx,cy,scale,rotation,width,height,top,bottom,left,right)

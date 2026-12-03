@@ -82,6 +82,28 @@ aetheratlas data srt mediterranean captions.srt --source illustration --replace
 aetheratlas video mediterranean --profile low
 ```
 
+## Campaign G — advanced cartography
+
+Optional features extend the CPU-first engine without requiring the new dependencies for A–F core operation.
+
+```bash
+python -m pip install -c requirements-lock.txt -e '.[terrain,print]'
+aetheratlas pack list
+# First explicitly obtain the desired GeoJSON files from the pinned Natural Earth source.
+aetheratlas pack prepare /path/to/natural-earth-vector/geojson my-pack ne_50m_land ne_50m_coastline
+aetheratlas pack verify my-pack
+aetheratlas pack install my-pack mediterranean ne_50m_land
+aetheratlas render mediterranean --profile draft --lod-pixels 0.5 --out detailed.png
+aetheratlas data topojson mediterranean regions.topojson --object regions --id regions --source illustration
+aetheratlas terrain prepare local-dem.tif terrain-pack --license "Your data license" --locator "Source identifier" --datum "Declared vertical datum"
+aetheratlas terrain render terrain-pack --epsg 32634 --bounds 500000 3990000 510000 4000000 --width 960 --height 540 --contours 100 200 300 --out elevation.png
+aetheratlas print mediterranean --out print-atlas
+```
+
+The projection selector adds Albers and Lambert conformal (allowlisted `lat_0/lat_1/lat_2`), Robinson and equatorial spherical orthographic preview. No hidden CRS substitution. Orthographic hides the far hemisphere, not arbitrary geometry. Distortion and scale are local. High-resolution packs retain pinned raw bytes and source attributes, with modern admin data explicitly distinguished from historical borders. Importing a new land pack hides the prior land layer in that scene; the old dataset remains intact.
+
+Print plans support A4/A3, portrait/landscape, physical bleed and margins, ordered frame plates, independent inset extents, local geodesic scale, SVG pages and PDF with an index and full source appendix. The PDF uses vector glyph outlines, not searchable fonts. Terrain is a separate georeferenced raster/contour export workflow; contour GeoJSON can be imported into a map. No real terrain is bundled or invented. Explicit 0–2 px LOD is optional; default output remains unsimplified. See [Campaign G ledger](docs/CAMPAIGN-G.md) for precise evidence and limitations.
+
 ## Evidence and contracts
 
 - [Architecture and contracts](docs/ARCHITECTURE.md)

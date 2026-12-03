@@ -77,7 +77,7 @@ def eased(u,easing):
 
 def camera_center(scene,frame):
     """Interpolate centers in projected space rather than longitude/latitude."""
-    from .geo import project_xy
+    from .geo import project_xy, projection_key
     lon=next((t for t in scene.tracks if t.target=="camera.center_lon"),None)
     lat=next((t for t in scene.tracks if t.target=="camera.center_lat"),None)
     if not lon and not lat:
@@ -87,7 +87,7 @@ def camera_center(scene,frame):
     keys=driver.keys
     def at(i):
         return project_xy(lon.keys[i].value if lon else (w+e)/2,lat.keys[i].value if lat else (s+n)/2,
-                          scene.map.projection,scene.map.central_meridian)
+                          projection_key(scene.map),scene.map.central_meridian)
     i=bisect_right([k.frame for k in keys],frame)-1
     if i<0:
         return at(0)

@@ -11,7 +11,8 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts
+from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts, projection_key, local_distortion
+from .lod import SpatialRows, generalize, lod_bucket
 from .history import active, eased, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
@@ -63,6 +64,7 @@ class Atlas:
         self.datasets={d.id:d for d in self.project.datasets}
         self._projection_cache=OrderedDict()
         self._grid_cache=OrderedDict()
+        self._spatial_cache=OrderedDict()
         self._cache_lock=RLock()
         self._validate_history()
 
@@ -143,7 +145,23 @@ class Atlas:
                 self._grid_cache.popitem(last=False)
             return self._grid_cache[key]
 
-    def compile(self,frame,profile="native",*,transparent=False):
+    def visible_projected(self,dataset,kind,meridian,tolerance,bounds,lod=0.):
+        key=(dataset,kind,meridian,tolerance,lod)
+        with self._cache_lock:
+            if key not in self._spatial_cache:
+                rows=self.projected(dataset,kind,meridian,tolerance)
+                if lod:
+                    rows=generalize(rows,lod,any(f.partition for f in self.data[dataset].values()))
+                indexed=SpatialRows(rows)
+                if indexed.weight>MAX_VERTICES:
+                    fail("spatial index exceeds bounded vertex budget")
+                while self._spatial_cache and (len(self._spatial_cache)>=4 or indexed.weight+sum(x.weight for x in self._spatial_cache.values())>MAX_VERTICES):
+                    self._spatial_cache.popitem(last=False)
+                self._spatial_cache[key]=indexed
+            self._spatial_cache.move_to_end(key)
+            return self._spatial_cache[key].query(bounds)
+
+    def compile(self,frame,profile="native",*,transparent=False,lod_pixels=0.):
         p=self.project
         scene,year,tracks=state(p,frame)
         settings=p.settings
@@ -157,12 +175,13 @@ class Atlas:
             width,height=int(width*scale)//2*2,int(height*scale)//2*2
         elif profile!="native":
             fail("unknown render profile")
-        kind,meridian=scene.map.projection,scene.map.central_meridian
+        kind,meridian=projection_key(scene.map),scene.map.central_meridian
         theme=THEMES[settings.theme]
         camera=fit_camera(scene.map,width,height,tracks.get("camera.zoom",1),tracks.get("camera.rotation",0),
                           projected_center=camera_center(scene,frame),plate_bottom=.70 if theme.plate=="card" else None)
         # Bucket downward: at most 0.5 px sampled projected chord deviation.
         tolerance=2.0**math.floor(math.log2(.5/camera.scale))
+        lod=lod_bucket(lod_pixels,camera.scale)
         k=min(width,height)/540
         x0,y0,x1,y1=camera.left,camera.top,camera.right,camera.bottom
         clip=box(x0,y0,x1,y1)
@@ -273,19 +292,27 @@ class Atlas:
                 else:
                     role=self.datasets[layer.dataset].role
                     if role=="modern-basemap":
-                        map_ids.append("Modern physical land")
+                        map_ids.append(layer.label or "Modern physical land")
                     else:
                         statuses.add(layer.status)
-                for fid,label,geoms in self.projected(layer.dataset,kind,meridian,tolerance):
+                for fid,label,g in self.visible_projected(layer.dataset,kind,meridian,tolerance,(xmin,ymin,xmax,ymax),lod):
                     color=theme.land
+                    stroke=theme.coast
                     missing=False
                     if layer.type=="choropleth":
                         idx=class_index(vals.get(fid),bins)
                         missing=idx is None
                         if idx is not None:
                             color=theme.palette[round(idx*(len(theme.palette)-1)/max(1,len(bins)-2))]
-                    for g in geoms:
-                        draw_geom(g,color,theme.coast,layer.id,fid,label,missing or (theme.texture=="engrave"),1)
+                    elif layer.dataset.startswith(("ne_50m_","ne_10m_")):
+                        if layer.dataset.endswith("_lakes"):
+                            color=theme.sea
+                        elif "rivers_lake" in layer.dataset:
+                            stroke=theme.accent
+                        elif "admin_0" in layer.dataset:
+                            color="none"
+                            stroke=theme.accent
+                    draw_geom(g,color,stroke,layer.id,fid,label,missing or (theme.texture=="engrave" and color!="none"),1)
             elif layer.type in ("territory","claim"):
                 versions=active(layer.versions,year)
                 if transition:
@@ -395,6 +422,7 @@ class Atlas:
         duplicate_labels=[]
         placed_labels=[]
         cartography=[]
+        distortion=None
         # Ground distance at the chosen location, not visual-pixel distance.
         try:
             bx,by=x0+13*k,y1-15*k
@@ -412,6 +440,23 @@ class Atlas:
                                     text(bx+length/2,by-5*k,value,8*k,theme.ink,anchor="middle")])
         except (ValueError,RuntimeError):
             pass
+        if scene.map.projection in ("albers","lambert-conformal","robinson","orthographic"):
+            try:
+                lon,lat=inverse_xy(camera.cx,camera.cy,kind,meridian)
+                distortion=local_distortion(lon,lat,kind,meridian)
+                # Local true-north direction in screen space, including camera rotation.
+                angle=math.radians(distortion["north_convergence_degrees"]+camera.rotation)
+                nx,ny=x1-18*k,y0+22*k
+                occupied.append((nx-14*k,ny-20*k,nx+14*k,ny+20*k))
+                cartography.extend([rect(nx-14*k,ny-20*k,28*k,40*k,theme.paper,opacity=".88"),line(nx,ny,nx+11*k*math.sin(angle),ny-11*k*math.cos(angle),theme.ink,1.4*k),text(nx,ny+15*k,"N",8*k,theme.ink,anchor="middle")])
+                tag=f"Local E/N {distortion['east_scale']:.2f} / {distortion['north_scale']:.2f}"
+                tw=text_width(tag,7*k)
+                xx=x1-6*k-tw;yy=y0+52*k
+                if xx>=x0 and yy+3*k<y1:
+                    occupied.append((xx-3*k,yy-9*k,x1-3*k,yy+3*k))
+                    cartography.extend([rect(xx-3*k,yy-9*k,tw+6*k,12*k,theme.paper,opacity=".88"),text(xx,yy,tag,7*k,theme.ink)])
+            except (ValueError,RuntimeError):
+                warnings.append("local distortion unavailable at camera centre")
         for priority,fid,x,y,label in sorted(label_candidates,key=lambda a:(-a[0],a[1],a[2],a[3])):
             if any(label==old_label and math.hypot(x-old_x,y-old_y)<=2*k for old_label,old_x,old_y in placed_labels):
                 duplicate_labels.append(fid)
@@ -515,7 +560,9 @@ class Atlas:
         # Status gets its own line so truncating a long legend cannot hide uncertainty.
         qualification=" · ".join(sorted(statuses)).upper() or "PHYSICAL GEOGRAPHY"
         if map_ids:
-            qualification="MODERN LAND · "+qualification
+            qualification="MODERN PHYSICAL REFERENCE · "+qualification
+        if any(l.visible and l.dataset and l.dataset.startswith(("ne_50m_admin_0","ne_10m_admin_0")) for l in scene.layers):
+            qualification+=" · MODERN DE FACTO ADMIN"
         if any(l.type=="claim" and l.visible for l in scene.layers):
             qualification+=" · HATCHED CLAIMS"
         if transition:
@@ -577,7 +624,7 @@ class Atlas:
                   "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"symbol_legend":symbols,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
                   "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"locked":l.locked,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
-                  "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
+                  "geometry_repairs":self.repairs,"lod_pixels_requested":lod_pixels,"lod_projected_metres":lod,"projection":scene.map.projection,"projection_key":kind,"local_distortion":distortion,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,
                   "width":width,"height":height,"fps":settings.fps,"transparent":transparent}

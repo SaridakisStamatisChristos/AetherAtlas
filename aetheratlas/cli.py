@@ -20,7 +20,17 @@ from .workspace import Workspace,package_workspace
 
 
 def emit(value):
-    print(json.dumps(value,ensure_ascii=False,indent=2,default=str))
+    # Redirected Windows stdout may use a legacy code page, even under -I.
+    # Preflight the complete JSON before writing any bytes: if Unicode is not
+    # representable, escape it losslessly instead of failing after publication.
+    payload=json.dumps(value,ensure_ascii=False,indent=2,default=str)
+    encoding=getattr(sys.stdout,"encoding",None)
+    if encoding:
+        try:
+            payload.encode(encoding,errors="strict")
+        except UnicodeEncodeError:
+            payload=json.dumps(value,ensure_ascii=True,indent=2,default=str)
+    print(payload)
 
 
 def parser():
@@ -36,6 +46,49 @@ def parser():
     cache=sub.add_parser("cache",help="explicit generated video cache maintenance")
     cache.add_argument("action",choices=["purge"])
     cache.add_argument("workspace")
+    printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
+    printing.add_argument("workspace")
+    printing.add_argument("--out",type=Path,required=True)
+    printing.add_argument("--plan",type=Path,help="validated print plan JSON; defaults to each scene start")
+    terrain=sub.add_parser("terrain",help="offline GeoTIFF terrain and bathymetry")
+    ts=terrain.add_subparsers(dest="terrain_command",required=True)
+    tp=ts.add_parser("prepare")
+    tp.add_argument("source",type=Path)
+    tp.add_argument("destination",type=Path)
+    tp.add_argument("--license",required=True)
+    tp.add_argument("--locator",required=True)
+    tp.add_argument("--datum",required=True)
+    tp.add_argument("--unit",choices=["m","ft"],default="m")
+    tp.add_argument("--kind",choices=["elevation","bathymetry"],default="elevation")
+    tp.add_argument("--positive-down",action="store_true")
+    tv=ts.add_parser("verify")
+    tv.add_argument("root",type=Path)
+    tr=ts.add_parser("render")
+    tr.add_argument("root",type=Path)
+    tr.add_argument("--out",type=Path,required=True)
+    tr.add_argument("--epsg",type=int,required=True)
+    tr.add_argument("--bounds",type=float,nargs=4,required=True)
+    tr.add_argument("--width",type=int,default=960)
+    tr.add_argument("--height",type=int,default=540)
+    tr.add_argument("--resampling",choices=["nearest","bilinear"],default="bilinear")
+    tr.add_argument("--azimuth",type=float,default=315.)
+    tr.add_argument("--elevation",type=float,default=45.)
+    tr.add_argument("--no-shade",action="store_true")
+    tr.add_argument("--contours",type=float,nargs="*",default=[])
+    pack=sub.add_parser("pack",help="prepare, verify and install pinned local Natural Earth data")
+    ps=pack.add_subparsers(dest="pack_command",required=True)
+    ps.add_parser("list")
+    prep=ps.add_parser("prepare")
+    prep.add_argument("source",type=Path)
+    prep.add_argument("destination",type=Path)
+    prep.add_argument("names",nargs="+")
+    pv=ps.add_parser("verify")
+    pv.add_argument("root",type=Path)
+    pi=ps.add_parser("install")
+    pi.add_argument("root",type=Path)
+    pi.add_argument("workspace")
+    pi.add_argument("name")
+    pi.add_argument("--scene",default="opening")
     data=sub.add_parser("data")
     ds=data.add_subparsers(dest="data_command",required=True)
     li=ds.add_parser("list")
@@ -46,6 +99,13 @@ def parser():
     imp.add_argument("--id",required=True)
     imp.add_argument("--source",required=True)
     imp.add_argument("--role",choices=["modern-basemap","historical","illustrative","thematic"],default="illustrative")
+    topo=ds.add_parser("topojson")
+    topo.add_argument("workspace")
+    topo.add_argument("file",type=Path)
+    topo.add_argument("--object",required=True)
+    topo.add_argument("--id",required=True)
+    topo.add_argument("--source",required=True)
+    topo.add_argument("--role",choices=["modern-basemap","historical","illustrative","thematic"],default="illustrative")
     srt=ds.add_parser("srt",help="import local UTF-8 captions mapped to film frames")
     srt.add_argument("workspace")
     srt.add_argument("file",type=Path)
@@ -64,6 +124,7 @@ def parser():
         a.add_argument("workspace")
         if name in ("render","inspect"):
             a.add_argument("--frame",type=int,default=0)
+            a.add_argument("--lod-pixels",type=float,default=0.,help="explicit bounded cartographic detail reduction (0–2 pixels)")
             a.add_argument("--profile",choices=["native","low","draft","hd"],default="native")
         if name=="render":
             a.add_argument("--format",choices=["png","svg"],default="png")
@@ -104,6 +165,30 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="print":
+        from .print_atlas import export,PrintPlan
+        from .project import read_json
+        plan=PrintPlan.model_validate(read_json(args.plan)) if args.plan else None
+        emit(export(args.workspace,args.out,plan))
+    elif cmd=="terrain":
+        from .terrain import prepare,verify,render
+        if args.terrain_command=="prepare":
+            emit(prepare(args.source,args.destination,license=args.license,locator=args.locator,datum=args.datum,unit=args.unit,kind=args.kind,positive_down=args.positive_down))
+        elif args.terrain_command=="verify":
+            emit(verify(args.root))
+        else:
+            emit(render(args.root,args.out,epsg=args.epsg,bounds=args.bounds,width=args.width,height=args.height,resampling=args.resampling,azimuth=args.azimuth,elevation=args.elevation,shade=not args.no_shade,levels=args.contours))
+    elif cmd=="pack":
+        from .packs import CATALOG,prepare,verify,install
+        if args.pack_command=="list":
+            emit(CATALOG)
+        elif args.pack_command=="prepare":
+            emit(prepare(args.source,args.destination,args.names))
+        elif args.pack_command=="verify":
+            emit(verify(args.root))
+        else:
+            a,rev=install(args.root,args.workspace,args.name,args.scene)
+            emit({"revision":rev,"project":a.project.id})
     elif cmd=="data":
         if args.data_command=="list":
             if args.workspace:
@@ -113,13 +198,17 @@ def execute(args):
                 emit(check_assets())
         else:
             from .project import MAX_DATA,MAX_JSON
-            cap=MAX_DATA if args.data_command=="import" else MAX_JSON
+            cap=MAX_DATA if args.data_command in ("import","topojson") else MAX_JSON
             if args.file.stat().st_size>cap:
                 fail("input file exceeds byte limit")
             store=Workspace(args.workspace)
             _,rev=store.snapshot()
             if args.data_command=="import":
                 a,rev=store.import_geojson(args.file.read_bytes(),args.id,args.source,args.role,rev)
+            elif args.data_command=="topojson":
+                from .topojson import decode_topology
+                from .project import read_json
+                a,rev=store.import_geojson(canonical(decode_topology(read_json(args.file,MAX_DATA),args.object)),args.id,args.source,args.role,rev)
             elif args.data_command=="srt":
                 a,rev=store.import_srt(args.file.read_bytes(),args.source,rev,replace=args.replace)
             else:
@@ -140,7 +229,7 @@ def execute(args):
         emit({"valid":True,"project_sha256":a.project_hash,"geometry_repairs":a.repairs,"frames_checked":evidence})
     elif cmd in ("render","inspect"):
         a=Atlas(args.workspace)
-        s=a.compile(args.frame,args.profile,transparent=getattr(args,"transparent",False))
+        s=a.compile(args.frame,args.profile,transparent=getattr(args,"transparent",False),lod_pixels=args.lod_pixels)
         if cmd=="inspect":
             emit(s.metadata)
         else:

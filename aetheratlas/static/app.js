@@ -16,7 +16,7 @@ function updateUI(){
  if(!doc)return;
  const s=scene();selected=Math.min(selected,Math.max(0,s.layers.length-1));const l=layer();
  $('project-name').textContent=doc.title;$('title').value=doc.title;$('theme').value=doc.settings.theme;$('year').value=s.year;
- $('projection').value=s.map.projection;$('extent').value=JSON.stringify(s.map.extent);$('meridian').value=s.map.central_meridian;
+ $('projection').value=s.map.projection;$('projection-parameters').value=JSON.stringify(s.map.projection_parameters||{});$('extent').value=JSON.stringify(s.map.extent);$('meridian').value=s.map.central_meridian;
  $('scrub').max=doc.settings.frames-1;$('scrub').value=frame;$('clock').textContent=(frame+1)+' / '+doc.settings.frames+' · '+(frame/doc.settings.fps).toFixed(2)+'s';
  options($('scene-select'),doc.scenes,s.id);$('layers').replaceChildren();
  s.layers.forEach((v,i)=>{const row=document.createElement('div');row.className='layer'+(i===selected?' active':'');row.tabIndex=0;
@@ -89,7 +89,8 @@ $('redo').onclick=async()=>{const p=redo.pop();if(!p)return;const now=clone(doc)
 $('theme').onchange=()=>edit(p=>p.settings.theme=$('theme').value);
 $('title').onchange=()=>edit(p=>p.title=$('title').value);
 $('year').onchange=()=>editScene(s=>s.year=Number($('year').value));
-$('projection').onchange=()=>editScene(s=>s.map.projection=$('projection').value);
+$('projection').onchange=()=>editScene(s=>{s.map.projection=$('projection').value;s.map.projection_parameters={};});
+$('projection-parameters').onchange=()=>{try{const v=JSON.parse($('projection-parameters').value);editScene(s=>s.map.projection_parameters=v);}catch(e){message(e.message);}};
 $('extent').onchange=()=>{try{const v=JSON.parse($('extent').value);editScene(s=>s.map.extent=v);}catch(e){message(e.message);}};
 $('meridian').onchange=()=>editScene(s=>s.map.central_meridian=Number($('meridian').value));
 $('layer-label').onchange=()=>editLayer(l=>l.label=$('layer-label').value);

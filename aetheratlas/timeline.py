@@ -7,7 +7,7 @@ A cut through an active snapshot blend is explicitly rejected.
 import math
 from .project import Project, Scene, Key, Track, fail
 from .history import evaluate, camera_center, snapshot_transition
-from .geo import transformers, project_xy, fit_camera
+from .geo import transformers, project_xy, fit_camera, projection_key, domain
 
 CENTER=("camera.center_lon","camera.center_lat")
 KEY_CAP=10000
@@ -20,12 +20,12 @@ def geo_center(scene,frame):
     if point is None:
         cam=fit_camera(scene.map,960,540)
         point=(cam.cx,cam.cy)
-    lon,lat=transformers(scene.map.projection)[1].transform(*point,errcheck=True)
+    lon,lat=transformers(projection_key(scene.map))[1].transform(*point,errcheck=True)
     m=scene.map.central_meridian
-    cutoff=85.05112878 if scene.map.projection=="mercator" else 90
-    if not (-180-1e-7<=lon<=180+1e-7 and -cutoff-1e-7<=lat<=cutoff+1e-7):
+    limit,cutoff=domain(projection_key(scene.map))
+    if not (-limit-1e-7<=lon<=limit+1e-7 and -cutoff-1e-7<=lat<=cutoff+1e-7):
         fail("camera center cannot be represented in the selected projection")
-    return (min(180,max(-180,lon))+m,min(cutoff,max(-cutoff,lat)))
+    return (min(limit,max(-limit,lon))+m,min(cutoff,max(-cutoff,lat)))
 
 def sampled_keys(track,start,end,cut):
     keys={k.frame:k.model_copy() for k in track.keys if start<=k.frame<end}
@@ -96,7 +96,7 @@ def split_project(project:Project,scene_id:str,cut:int,new_id:str)->Project:
                 else:
                     values=geo_center(source,key.frame)
                     target=camera_center(source,key.frame)
-                    actual=project_xy(*values,source.map.projection,source.map.central_meridian)
+                    actual=project_xy(*values,projection_key(source.map),source.map.central_meridian)
                     # Reject singular/inaccurate inverse reconstruction rather than
                     # shift a high-zoom camera or silently change its path.
                     zoom=find_track(source,"camera.zoom")
