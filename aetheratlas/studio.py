@@ -280,7 +280,7 @@ def create_app(root,port=8765,*,test_host=None):
         data=decode(await request.body())
         if not isinstance(data,dict) or set(data)!={"revision","profile","resume","overwrite"}:
             raise AtlasError("invalid export request")
-        if data["profile"] not in ("native","draft","hd") or type(data["resume"]) is not bool or type(data["overwrite"]) is not bool:
+        if data["profile"] not in ("native","low","draft","hd") or type(data["resume"]) is not bool or type(data["overwrite"]) is not bool:
             raise AtlasError("invalid export parameters")
         atlas,_=snapshot(data["revision"])
         return jobs.start(atlas,data["profile"],data["resume"],data["overwrite"])

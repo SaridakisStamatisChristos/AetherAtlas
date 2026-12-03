@@ -37,8 +37,24 @@ function updateUI(){
  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
 }
 function refreshKeys(){const s=scene(),target=$('track-target').value,t=s.tracks.find(x=>x.target===target);$('keys').replaceChildren();
- for(const k of t?.keys||[]){const node=document.createElement('button');node.className='key';node.textContent=k.frame+': '+k.value;node.onclick=()=>{selectedKey={scene:s.id,target,frame:k.frame};setFrame(k.frame);$('track-value').value=k.value;$('easing').value=k.easing;};$('keys').append(node);}
+ const keys=t?.keys||[];let at=keys.findIndex(k=>k.frame>=frame);if(at<0)at=keys.length;const start=Math.max(0,at-30),end=Math.min(keys.length,start+60);
+ $('key-summary').textContent=keys.length+' keys'+(keys.length>60?' · showing '+(start+1)+'–'+end+' around playhead':'');
+ for(const k of keys.slice(start,end)){const node=document.createElement('button');node.className='key';node.textContent=k.frame+': '+k.value;node.onclick=()=>{selectedKey={scene:s.id,target,frame:k.frame};setFrame(k.frame);$('track-value').value=k.value;$('easing').value=k.easing;};$('keys').append(node);}
+ renderRuler();
 }
+function renderRuler(){
+ const svg=$('ruler'),ns='http://www.w3.org/2000/svg',N=doc.settings.frames,x=f=>8+984*f/N;
+ svg.replaceChildren();
+ function node(tag,attrs,label){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(label)e.textContent=label;svg.append(e);return e;}
+ node('rect',{x:0,y:0,width:1000,height:52,fill:'#101a25',rx:4});
+ for(const s of doc.scenes){node('rect',{x:x(s.start_frame),y:16,width:Math.max(.5,x(s.end_frame)-x(s.start_frame)),height:12,fill:s.id===scene().id?'#987442':'#39516a',stroke:'#101a25'});}
+ for(let i=0;i<=6;i++){const f=Math.round(i*N/6),px=x(f);node('line',{x1:px,y1:10,x2:px,y2:16,stroke:'#91a5b7'});node('text',{x:px,y:9,fill:'#aabccd','font-size':9,'text-anchor':i===0?'start':i===6?'end':'middle'},(f/doc.settings.fps).toFixed(1)+'s');}
+ const t=scene().tracks.find(t=>t.target===$('track-target').value);
+ const buckets=new Set();for(const k of t?.keys||[]){const px=x(k.frame),bucket=Math.floor(px/5);if(buckets.has(bucket))continue;buckets.add(bucket);node('path',{d:'M'+px+' 30l4 4 -4 4 -4 -4z',fill:'#e5b970'});}
+ for(const s of doc.scenes){const track=s.tracks.find(t=>t.target==='history.year');for(const e of s.events||[]){const k=track?.keys.find(k=>k.value===e.year);if(k)node('circle',{cx:x(k.frame),cy:44,r:3,fill:'#88c5d1'});}}
+ node('line',{x1:x(frame),y1:11,x2:x(frame),y2:50,stroke:'#fff','stroke-width':1.5});
+}
+$('ruler').onclick=e=>{const b=$('ruler').getBoundingClientRect();setFrame(Math.round(((e.clientX-b.left)/b.width*1000-8)/984*doc.settings.frames));};
 async function preview(){
  if(previewPending){dropped++;$('drops').textContent=dropped+' superseded frames';return;}
  previewPending=true;const g=++generation,rev=revision,f=frame;
@@ -46,7 +62,9 @@ async function preview(){
  const blob=await response.blob();if(g!==generation||rev!==revision||f!==frame)return;
  const url=URL.createObjectURL(blob),old=$('preview').src;$('preview').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
  const info=await (await api('/api/inspect?'+new URLSearchParams({frame:String(f),revision:rev}))).json();
- if(g===generation&&f===frame&&rev===revision){message('Frame '+f+' · '+info.year_label+' · '+info.hidden_labels.length+' hidden labels · '+info.warnings.length+' warnings');}
+ if(g===generation&&f===frame&&rev===revision){message('Frame '+f+' · '+info.year_label+' · '+info.hidden_labels.length+' hidden labels · '+info.warnings.length+' warnings');
+ const lines=[info.year_label+' · '+info.projection,'Sources: '+info.source_ids.join(', '),...Object.entries(info.evaluated_tracks||{}).map(([k,v])=>k+': '+Number(v).toFixed(5)),...(info.claim_legend||[]).map(v=>'Claim: '+v.group+' / '+v.status),...(info.symbol_legend||[]).map(v=>'Symbol: '+v.layer+' / '+v.unit),...info.warnings];
+ $('frame-detail').textContent=lines.join('\n');}
  }catch(e){if(g===generation)message(e.message);}finally{previewPending=false;if(f!==frame||rev!==revision)preview();}
 }
 function setFrame(v){frame=Math.max(0,Math.min(doc.settings.frames-1,v));updateUI();preview();}
@@ -63,7 +81,7 @@ async function timelineCommand(command){if(busy)return false;busy=true;try{
  const before=clone(doc);const res=await(await api('/api/timeline','POST',{revision,command:{scene:scene().id,frame,...command}})).json();
  undo.push(before);if(undo.length>32)undo.shift();redo=[];doc=res.project;revision=res.revision;updateUI();preview();return true;
  }catch(e){message(e.message);return false;}finally{busy=false;}}
-async function parseRaw(id){return (await(await api('/api/parse','POST',{text:$(id).value})).json()).value;}
+async function parseRaw(id){const rev=revision;const value=(await(await api('/api/parse','POST',{text:$(id).value})).json()).value;if(rev!==revision)throw Error('Project changed while parsing; retry');return value;}
 function setKey(s,target,value,easing='linear',at=frame){let t=s.tracks.find(t=>t.target===target);if(!t){t={target,keys:[]};s.tracks.push(t);}t.keys=t.keys.filter(k=>k.frame!==at);t.keys.push({frame:at,value,easing});t.keys.sort((a,b)=>a.frame-b.frame);}
 $('reload').onclick=()=>load().catch(e=>message(e.message));$('save').onclick=()=>commit(clone(doc),false);$('validate').onclick=async()=>{try{const v=await(await api('/api/inspect?'+q())).json();message('Validated current frame · '+v.source_ids.join(', ')+' · '+v.warnings.join('; '));}catch(e){message(e.message);}};
 $('undo').onclick=async()=>{const p=undo.pop();if(!p)return;const now=clone(doc);if(await commit(p,false)){redo.push(now);updateUI();}else undo.push(p);};

@@ -64,7 +64,7 @@ def parser():
         a.add_argument("workspace")
         if name in ("render","inspect"):
             a.add_argument("--frame",type=int,default=0)
-            a.add_argument("--profile",choices=["native","draft","hd"],default="native")
+            a.add_argument("--profile",choices=["native","low","draft","hd"],default="native")
         if name=="render":
             a.add_argument("--format",choices=["png","svg"],default="png")
             a.add_argument("--out",type=Path,required=True)
@@ -77,7 +77,7 @@ def parser():
         if name=="preview":
             a.add_argument("--port",type=int,default=8765)
         if name=="video":
-            a.add_argument("--profile",choices=["native","draft","hd"],default="draft")
+            a.add_argument("--profile",choices=["native","low","draft","hd"],default="draft")
             a.add_argument("--workers",type=int,default=1)
             a.add_argument("--cache-mib",type=int,default=512)
             a.add_argument("--resume",action="store_true")

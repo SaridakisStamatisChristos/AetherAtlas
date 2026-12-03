@@ -140,8 +140,9 @@ class Atlas:
         scene,year,tracks=state(p,frame)
         settings=p.settings
         width,height=settings.width,settings.height
-        if profile=="draft":
-            scale=min(1.,960/max(width,height),540/min(width,height))
+        if profile in ("low","draft"):
+            long,short=(640,360) if profile=="low" else (960,540)
+            scale=min(1.,long/max(width,height),short/min(width,height))
             width,height=max(2,int(width*scale)//2*2),max(2,int(height*scale)//2*2)
         elif profile=="hd":
             scale=1920/max(width,height)

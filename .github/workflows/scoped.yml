@@ -49,6 +49,7 @@ jobs:
             schemas/*.json
             verification-output/sample-media/
             verification-output/benchmark.json
+            verification-output/theme-browser-parity.json
             verification-output/browser-parity.txt
             verification-output/browser-server.log
             verification-output/mediterranean-workspace.zip

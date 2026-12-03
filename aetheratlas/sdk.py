@@ -7,7 +7,7 @@ from .scene import Atlas, CompiledScene
 from .render import render_frame as _render
 from .video import render_video as _video, Cancellation
 
-Profile=Literal["native","draft","hd"]
+Profile=Literal["native","low","draft","hd"]
 Format=Literal["png","svg"]
 
 def load_project(path: str | Path) -> Project:
