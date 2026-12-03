@@ -77,7 +77,7 @@ for profile in ("draft","hd"):
         measurements[f"{profile}-{pixels}"]={"p50_ms":statistics.median(timings),"p95_ms":sorted(timings)[-1],
             "original_vertices":sum(int(get_num_coordinates(g)) for _,_,gs in rows for g in gs),
             "render_vertices":sum(int(get_num_coordinates(g)) for _,_,gs in simplified for g in gs)}
-from tools.release_evidence import memory_bytes
+from release_evidence import memory_bytes
 report={"features":227,"vertices":105243,"sample_count":16,"p95_method":"nearest rank (16 samples, maximum)",
         "measurements":measurements,"peak_python_rss_bytes":memory_bytes(),"semantics":"0 exact; 0.5 pixel explicit LOD, not equal geometry"}
 (out/"lod-benchmark.json").write_bytes(canonical(report))

@@ -73,7 +73,7 @@ def embed(compiled,box,prefix,definitions,elements):
     x,y,w,h=box
     d=compiled.display
     scale=round(min(w/d.width,h/d.height),10)
-    x+=(w-d.width*scale)/2;y+=(h-d.height*scale)/2
+    x+=(w-d.width*scale)/2
     definitions.extend(namespace(v,prefix) for v in d.definitions)
     elements.append(f'<g transform="translate({num(x)} {num(y)}) scale({scale:.10f})">'+
                     "".join(namespace(v,prefix) for v in d.elements)+"</g>")
@@ -150,10 +150,11 @@ def build_pages(atlas,plan):
         top=m+53;usable=bottom-top-28
         main_h=usable*.60 if plate.inset_extent is not None else usable-32
         s=embed(comp,(m,top,cw,main_h),"main-",definitions,elements)
+        actual_h=comp.display.height*s
         main_scale=physical_scale(comp,s,cw*.35)
-        scale_line(elements,main_scale,m,top+main_h+11,cw)
+        scale_line(elements,main_scale,m,top+actual_h+11,cw)
         extent="Extent [W,S,E,N]: "+", ".join(f"{v:.4f}" for v in scene.map.extent)
-        elements.append(text(m,top+main_h+24,extent,8,MUTED))
+        elements.append(text(m,top+actual_h+24,extent,8,MUTED))
         ids=set(comp.metadata["source_ids"]);inset_info=None
         if plate.inset_extent is not None:
             raw=atlas.project.model_dump(mode="json")
@@ -162,12 +163,12 @@ def build_pages(atlas,plan):
             target["tracks"]=[t for t in target["tracks"] if not t["target"].startswith("camera.")]
             raw["settings"].update(width=960,height=540)
             inset=Atlas(atlas.root,raw).compile(plate.frame,"native")
-            itop=top+main_h+37;ih=usable-main_h-60
+            itop=top+actual_h+45;ih=min(usable-actual_h-65,cw*.57*540/960)
             iw=min(cw*.57,ih*960/540)
             elements.append(text(m,itop-3,"INSET / INDEPENDENT EXTENT",8,ACCENT))
             si=embed(inset,(m,itop,iw,ih),"inset-",definitions,elements)
             inset_scale=physical_scale(inset,si,iw*.35)
-            scale_line(elements,inset_scale,m,itop+ih+10,iw)
+            scale_line(elements,inset_scale,m,itop+inset.display.height*si+10,iw)
             note_x=m+iw+12;note_w=cw-iw-12
             yy=itop+12
             for value in ["Inset geographic extent",", ".join(f"{v:.4f}" for v in plate.inset_extent),
@@ -176,6 +177,15 @@ def build_pages(atlas,plan):
                     elements.append(text(note_x,yy,ln,8,MUTED));yy+=11
             ids.update(inset.metadata["source_ids"])
             inset_info={"extent":plate.inset_extent,"scale":inset_scale,"display_sha256":inset.metadata["display_sha256"]}
+        if plate.inset_extent is None and top+actual_h+100<bottom-24:
+            yy=top+actual_h+47
+            elements.append(text(m,yy,"MAP NOTES / SOURCE INDEX",9,ACCENT));yy+=15
+            notes=[f"Projection: {scene.map.projection} · Frame {plate.frame}", "Visible layers: "+", ".join(l.label or l.id for l in scene.layers if l.visible), "Source IDs: "+", ".join(sorted(ids)), "Scale is local and is valid only when printed at actual size."]
+            for note in notes:
+                for ln in wrap(note,cw,9):
+                    if yy>bottom-24:
+                        break
+                    elements.append(text(m,yy,ln,9,MUTED));yy+=13
         for sid in sorted(ids):
             used.setdefault(sid,[]).append(number)
         info={"kind":"map","page":number,"title":title,"frame":plate.frame,"scene":scene.id,

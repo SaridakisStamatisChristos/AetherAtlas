@@ -560,7 +560,9 @@ class Atlas:
         # Status gets its own line so truncating a long legend cannot hide uncertainty.
         qualification=" · ".join(sorted(statuses)).upper() or "PHYSICAL GEOGRAPHY"
         if map_ids:
-            qualification="MODERN LAND · "+qualification
+            qualification="MODERN PHYSICAL REFERENCE · "+qualification
+        if any(l.visible and l.dataset and l.dataset.startswith(("ne_50m_admin_0","ne_10m_admin_0")) for l in scene.layers):
+            qualification+=" · MODERN DE FACTO ADMIN"
         if any(l.type=="claim" and l.visible for l in scene.layers):
             qualification+=" · HATCHED CLAIMS"
         if transition:

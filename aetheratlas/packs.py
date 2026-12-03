@@ -133,7 +133,16 @@ def install(root,workspace,name,scene_id):
         try:
             doc["sources"].append({"id":source_id,"title":"Natural Earth 5.1.2 / "+name,"rights":rec["license"],"locator":rec["source"],"author":"Natural Earth","notes":rec["viewpoint"]})
             doc["datasets"].append({"id":name,"path":path,"sha256":rec["native_sha256"],"source_ids":[source_id],"role":role})
-            scene["layers"].append({"id":name,"type":"geometry","dataset":name,"role":role,"status":"documented","label":name,"source_ids":[source_id]})
+            if name.endswith("_land") and "boundary" not in name:
+                # Explicit land-pack installation replaces lower-resolution land
+                # visibility, not its stored data. Avoid showing obsolete coast
+                # contours underneath the high-resolution land geometry.
+                for layer in scene["layers"]:
+                    ds=layer.get("dataset") or ""
+                    if layer["type"]=="geometry" and (ds=="base" or (ds.startswith(("ne_50m_","ne_10m_")) and ds.endswith("_land") and "boundary" not in ds)):
+                        layer["visible"]=False
+            label=("Modern admin · default de facto viewpoint" if "admin_0" in name else name)
+            scene["layers"].append({"id":name,"type":"geometry","dataset":name,"role":role,"status":"documented","label":label,"source_ids":[source_id]})
             return w.save(doc,rev)
         except Exception:
             if created:
