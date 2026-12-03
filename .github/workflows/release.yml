@@ -1,7 +1,7 @@
-name: A-H release integration
+name: A-I release integration
 on:
   push:
-    branches: ['main', 'feature/campaign-h']
+    branches: ['main', 'feature/campaign-i']
     paths:
       - '.gitattributes'
       - 'aetheratlas/**'
@@ -63,13 +63,15 @@ jobs:
       - run: python tools/browser_smoke.py
       - run: python tools/browser_history_smoke.py
       - run: python tools/history_evidence.py
+      - run: python tools/browser_analysis_smoke.py
+      - run: python tools/analysis_evidence.py
       - if: runner.os == 'Linux'
         run: python tools/release_evidence.py --full-sample
       - if: runner.os == 'Windows'
         run: python tools/release_evidence.py
       - run: python tools/campaign_g_evidence.py
       - run: python -m build --wheel --sdist
-      - run: python tools/offline_smoke.py --campaign-h
+      - run: python tools/offline_smoke.py --campaign-i
       - if: runner.os == 'Linux'
         run: bash install.sh
       - if: runner.os == 'Windows'
@@ -80,6 +82,12 @@ jobs:
         with:
           name: platform-plates-${{ matrix.os }}
           path: verification-output/theme-*.png
+          if-no-files-found: error
+      - name: Upload quantitative comparison plate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: platform-analysis-${{ matrix.os }}
+          path: verification-i/analysis-view/figure.png
           if-no-files-found: error
       - name: Upload historical comparison plate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -116,6 +124,10 @@ jobs:
             verification-h/history-evidence.json
             verification-h/athens-1896.history.zip
             verification-h/athens-comparison/
+            verification-i/analysis-browser*
+            verification-i/browser-current.csv
+            verification-i/analysis-evidence.json
+            verification-i/analysis-view/
           if-no-files-found: warn
 
   platform-visual-parity:
@@ -146,12 +158,22 @@ jobs:
           name: platform-history-windows-2025
           path: windows-history
       - run: python tools/compare_history_renders.py linux-history/comparison.png windows-history/comparison.png
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-analysis-ubuntu-24.04
+          path: linux-analysis
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: platform-analysis-windows-2025
+          path: windows-analysis
+      - run: python tools/compare_analysis_renders.py linux-analysis/figure.png windows-analysis/figure.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: platform-visual-parity
           path: |
             platform-render-parity.json
             history-render-parity.json
+            analysis-render-parity.json
           if-no-files-found: error
 
   pinned-pack-catalog:

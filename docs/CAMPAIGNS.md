@@ -42,3 +42,5 @@ VERIFIED means observed evidence on the identified baseline, not a transfer of c
 ## Subsequent campaign evidence
 
 A–G consolidated into main at `bfe7f8a`; source tree identical to green `bdf3014` ([47092141021](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47092141021)). The table above is the preserved earlier closure ledger, not the current gate status. H scoped evidence is in [Campaign H](CAMPAIGN-H.md); full final H matrix pending. I–L are not started.
+
+- H merged into main at fe663d7, tree identical to green 92223b0 ([47101658192](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47101658192)): 131 tests per OS, 14 catalog entries, original and historical visual parity, offline install/replay. H historical pack identical across both platforms. Campaign I now on dedicated branch; see [Campaign I](CAMPAIGN-I.md). J–L not started.
