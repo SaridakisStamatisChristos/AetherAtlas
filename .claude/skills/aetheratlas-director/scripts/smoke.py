@@ -24,6 +24,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     os.environ["PROJ_NETWORK"] = "OFF"
+    os.environ["PYTHONIOENCODING"] = "utf-8"
     cli("doctor")
     root = out / "map"
     cli("new", root, "--template", "mediterranean-passages")
@@ -55,8 +56,8 @@ def main():
     cli("video", root, "--profile", "low", "--resume")
     segment_path = next((root / "exports").glob("*.segment.json"))
     segment = read_segment(segment_path)
-    assert segment.frames == frames and segment.fps == 24
-    animated_mp4 = segment_path.with_name(segment_path.name.removesuffix(".segment.json") + ".mp4")
+    assert segment.frames == frames and segment.fps.numerator == 24 * segment.fps.denominator
+    animated_mp4 = segment_path.parent / segment.mp4
     checked_video(animated_mp4, 640, 360, 24, frames)
     atlas = Atlas(root)
     beats = []

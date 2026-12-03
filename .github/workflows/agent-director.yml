@@ -41,7 +41,8 @@ jobs:
           ffprobe -version
       - run: python -m pip install -c requirements-lock.txt -e .
       - name: Validate provider skill mirrors and references
-        run: python -c "from pathlib import Path; a=Path('.agents/skills/aetheratlas-director'); files={p.relative_to(a):p.read_bytes() for p in a.rglob('*') if p.is_file()}; assert len(files)==5; assert all({p.relative_to(b):p.read_bytes() for p in b.rglob('*') if p.is_file()}==files for b in (Path('.claude/skills/aetheratlas-director'),Path('.gemini/skills/aetheratlas-director'))); assert (a/'SKILL.md').read_text(encoding='utf-8').startswith('---\nname: aetheratlas-director\n')"
+        run: |
+          python -c "from pathlib import Path; a=Path('.agents/skills/aetheratlas-director'); files={p.relative_to(a):p.read_bytes() for p in a.rglob('*') if p.is_file()}; assert len(files)==5; assert all({p.relative_to(b):p.read_bytes() for p in b.rglob('*') if p.is_file()}==files for b in (Path('.claude/skills/aetheratlas-director'),Path('.gemini/skills/aetheratlas-director'))); assert (a/'SKILL.md').read_text(encoding='utf-8').startswith('---\nname: aetheratlas-director\n')"
       - name: Execute real director movie workflow
         run: python .agents/skills/aetheratlas-director/scripts/smoke.py --out director-smoke-output
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
