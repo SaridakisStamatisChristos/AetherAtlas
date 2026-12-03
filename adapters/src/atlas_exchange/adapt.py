@@ -99,12 +99,12 @@ def adapt(bundle,target,destination,*,fps=None,caption=None):
             write(stage/"audio/timing.json",{"total_duration":float(b.duration),"segments":[],"lang":"en","qualification":"Silent visual beat; no spoken timing inferred"})
             write(stage/"script.json",{"title":m["title"],"lang":"en","takes":[]})
             write(stage/"facts.json",{"facts":[]})
-            note="Silent local photo beat. Run pinned docuframe assets --project . and docuframe render --project .; no archive fetch, narration or authenticity claim. JPEG preparation is an explicit derivative."
+            note="Silent local photo beat. Run pinned docuframe assets --project . and docuframe render --project . --no-audio; no archive fetch, narration or authenticity claim. JPEG preparation is an explicit derivative."
         elif target=="aetherscholar":
             copy(b.poster,stage/"figure.png",m["files"][m["poster"]]["sha256"])
             (stage/"figure.md").write_text(reference(b,cap),encoding="utf-8")
             # This is an Atlas figure record, not an invented academic paper.
-            write(stage/"works.json",[{"external_id":ident,"title":m["title"]+" (Atlas figure)","abstract":m["qualification"],"authors":[]}])
+            write(stage/"works.json",[{"provider":"atlas","external_id":ident,"title":m["title"]+" (Atlas figure)","abstract":m["qualification"],"authors":[]}])
             note="Import works.json with pinned aetherscholar import; attach figure.md using document WORK_ID figure.md. Figure remains a linked file, not a native image database object."
         elif target=="hyperframes":
             # Use explicit local media element and frame-derived decimal
