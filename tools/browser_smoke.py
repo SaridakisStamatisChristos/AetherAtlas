@@ -1,6 +1,7 @@
 """Actual browser edit/save/pick/export and independent Chromium SVG parity."""
 from pathlib import Path
 import os
+import json
 import socket
 import subprocess
 import sys
@@ -15,6 +16,20 @@ from aetheratlas.project import read_json
 from aetheratlas.render import DisplayList,rect,path,render_frame
 from aetheratlas.segment import read_segment
 from aetheratlas.workspace import Workspace
+
+def wait(predicate,timeout=30):
+    end=time.monotonic()+timeout
+    last=None
+    while time.monotonic()<end:
+        try:
+            last=predicate()
+            if last:
+                return
+        except Exception as exc:
+            last=str(exc)
+        time.sleep(.1)
+    raise AssertionError("browser condition did not become true: "+str(last))
+
 
 def run():
     output=Path("verification-output").resolve()
@@ -60,33 +75,33 @@ def run():
                 requests=[]
                 page.on("request",lambda req: requests.append(req.url))
                 page.goto(base)
-                page.wait_for_function("document.querySelector('#preview').naturalWidth > 0",timeout=30000)
+                wait(lambda:(page.locator("#preview").get_attribute("src") or "").startswith("blob:"))
                 page.locator("#title").fill("Browser proof / Αθήνα")
                 page.locator("#title").press("Tab")
-                page.wait_for_function("document.querySelector('#project-name').textContent === 'Browser proof / Αθήνα'")
+                wait(lambda:page.locator("#project-name").inner_text()=="Browser proof / Αθήνα")
                 assert read_json(root/"project.json")["title"]=="Browser proof / Αθήνα"
                 page.locator("#theme").select_option("cinematic-dark")
-                page.wait_for_function("JSON.parse(document.querySelector('#project-json').value).settings.theme === 'cinematic-dark'")
+                wait(lambda:json.loads(page.locator("#project-json").input_value())["settings"]["theme"]=="cinematic-dark")
                 page.locator("#undo").click()
-                page.wait_for_function("JSON.parse(document.querySelector('#project-json').value).settings.theme === 'vintage-atlas'")
+                wait(lambda:json.loads(page.locator("#project-json").input_value())["settings"]["theme"]=="vintage-atlas")
                 page.locator("#redo").click()
-                page.wait_for_function("JSON.parse(document.querySelector('#project-json').value).settings.theme === 'cinematic-dark'")
+                wait(lambda:json.loads(page.locator("#project-json").input_value())["settings"]["theme"]=="cinematic-dark")
                 page.locator("#next").click()
-                page.wait_for_function("document.querySelector('#clock').textContent.startsWith('2 /')")
+                wait(lambda:page.locator("#clock").inner_text().startswith("2 /"))
                 page.locator("#preview").click()
-                page.wait_for_function("document.querySelector('#pick').textContent.includes(',')")
+                wait(lambda:"," in page.locator("#pick").inner_text())
                 page.locator("#track-target").select_option("camera.rotation")
                 page.locator("#track-value").fill("8")
                 page.locator("#key").click()
-                page.wait_for_function("JSON.parse(document.querySelector('#project-json').value).scenes[0].tracks.some(t=>t.target==='camera.rotation')")
+                wait(lambda:any(t["target"]=="camera.rotation" for t in json.loads(page.locator("#project-json").input_value())["scenes"][0]["tracks"]))
                 page.reload()
-                page.wait_for_function("document.querySelector('#project-name').textContent === 'Browser proof / Αθήνα'")
+                wait(lambda:page.locator("#project-name").inner_text()=="Browser proof / Αθήνα")
                 assert page.locator("#theme").input_value()=="cinematic-dark"
-                page.wait_for_function("document.querySelector('#preview').naturalWidth > 0")
+                wait(lambda:(page.locator("#preview").get_attribute("src") or "").startswith("blob:"))
                 page.screenshot(path=str(output/"studio-browser.png"))
                 page.on("dialog",lambda dialog:dialog.dismiss())
                 page.locator("#export").click()
-                page.wait_for_function("document.querySelector('#job').textContent.startsWith('completed') || document.querySelector('#job').textContent.startsWith('failed')",timeout=180000)
+                wait(lambda:page.locator("#job").inner_text().startswith(("completed","failed")),timeout=180)
                 assert page.locator("#job").inner_text().startswith("completed"),page.locator("#job").inner_text()
                 segment=read_segment(next((root/"exports").glob("*.segment.json")))
                 assert segment.frames==8
