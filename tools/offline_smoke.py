@@ -69,7 +69,7 @@ raise SystemExit(main(sys.argv[1:]))
         cli("render","test-project","--profile","draft","--lod-pixels",".5","--out","lod.png")
         # Reproduce the actual Windows redirected-console failure on every OS,
         # under the same isolated interpreter and network audit guard.
-        legacy_guard="import sys; sys.stdout.reconfigure(encoding='cp1252', errors='strict')\\n"+guard
+        legacy_guard="import sys; sys.stdout.reconfigure(encoding=\'cp1252\', errors=\'strict\')"+chr(10)+guard
         result=subprocess.run([str(python),"-I","-c",legacy_guard,"print","test-project","--out","print-output"],
                               cwd=temp,env=env,check=True,stdout=subprocess.PIPE)
         printed=json.loads(result.stdout.decode("cp1252"))
