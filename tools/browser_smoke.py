@@ -154,16 +154,36 @@ def run():
                     e.dispatchEvent(new Event('input',{bubbles:true}));}}""")
                 wait(lambda:page.locator("#status").inner_text().startswith("Frame 47 ·"))
                 assert page.locator("#clock").inner_text().startswith("48 /")
-                # Independently compare the displayed blob to the final API frame.
-                assert page.evaluate("""async () => {
-                  const blob=document.getElementById('preview').src;
+                # Compare actual displayed pixels to an independent final API render.
+                # CSP permits blob images (img-src) but not fetch(blob:) (connect-src).
+                # Decode the already displayed image, not its URL via fetch.
+                proof=page.evaluate("""async () => {
+                  const image=document.getElementById('preview');
+                  const src=image.src;
+                  await image.decode();
                   const project=await (await fetch('/api/project')).json();
-                  const a=new Uint8Array(await (await fetch(blob)).arrayBuffer());
                   const response=await fetch('/api/preview?'+new URLSearchParams({frame:'47',revision:project.revision}));
-                  if(!response.ok)return false;
-                  const b=new Uint8Array(await response.arrayBuffer());
-                  return a.length===b.length&&a.every((v,i)=>v===b[i]);
+                  if(!response.ok)throw Error('reference preview HTTP '+response.status);
+                  const reference=await createImageBitmap(await response.blob());
+                  try {
+                    const w=image.naturalWidth,h=image.naturalHeight;
+                    if(!w||!h||w!==reference.width||h!==reference.height||image.src!==src)
+                      throw Error('display image changed or dimensions mismatch');
+                    const canvas=document.createElement('canvas');
+                    canvas.width=w;canvas.height=h;
+                    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+                    ctx.drawImage(image,0,0);
+                    const a=ctx.getImageData(0,0,w,h).data;
+                    ctx.clearRect(0,0,w,h);
+                    ctx.drawImage(reference,0,0);
+                    const b=ctx.getImageData(0,0,w,h).data;
+                    let differences=0;
+                    for(let i=0;i<a.length;i++)if(a[i]!==b[i])differences++;
+                    return {width:w,height:h,differences,frame:47};
+                  } finally {reference.close();}
                 }""")
+                assert proof["differences"]==0,proof
+                (output/"browser-latest-preview.json").write_text(json.dumps(proof,indent=2),encoding="utf-8")
                 page.screenshot(path=str(output/"studio-browser.png"))
                 page.on("dialog",lambda dialog:dialog.dismiss())
                 assert len(project()["scenes"])==2
