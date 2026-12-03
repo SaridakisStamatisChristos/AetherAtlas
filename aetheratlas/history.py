@@ -18,7 +18,7 @@ def evaluate(track,frame):
     i=bisect_right([k.frame for k in keys],frame)-1
     if i<0:
         return keys[0].value
-    if i==len(keys)-1 or keys[i+1].easing=="step":
+    if frame==keys[i].frame or i==len(keys)-1 or keys[i+1].easing=="step":
         return keys[i].value
     a,b=keys[i:i+2]
     u=eased((frame-a.frame)/(b.frame-a.frame),b.easing)

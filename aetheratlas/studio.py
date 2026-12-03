@@ -16,6 +16,7 @@ from .project import AtlasError, MAX_JSON, canonical, unique_pairs
 from .render import render_frame
 from .video import Cancellation,Cancelled,render_video
 from .workspace import Workspace,RevisionConflict
+from .timeline import edit_project
 
 STATIC=Path(__file__).parent/"static"
 
@@ -193,6 +194,22 @@ def create_app(root,port=8765,*,test_host=None):
         if not isinstance(data,dict) or set(data)!={"project","revision"}:
             raise AtlasError("expected project and revision")
         return payload(*store.save(data["project"],data["revision"]))
+
+    @app.post("/api/timeline")
+    async def timeline(request:Request):
+        data=decode(await request.body())
+        if not isinstance(data,dict) or set(data)!={"command","revision"}:
+            raise AtlasError("expected timeline command and revision")
+        atlas,rev=snapshot(data["revision"])
+        edited=edit_project(atlas.project,data["command"])
+        return payload(*store.save(edited.model_dump(mode="json"),rev))
+
+    @app.post("/api/parse")
+    async def parse_editor(request:Request):
+        data=decode(await request.body())
+        if not isinstance(data,dict) or set(data)!={"text"} or not isinstance(data["text"],str):
+            raise AtlasError("expected raw JSON text")
+        return {"value":decode(data["text"].encode("utf-8"))}
 
     @app.post("/api/import")
     async def import_data(request:Request):
