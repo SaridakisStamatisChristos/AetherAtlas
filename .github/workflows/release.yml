@@ -1,7 +1,7 @@
-name: A-K release integration
+name: A-L release integration
 on:
   push:
-    branches: ['main', 'feature/campaign-j', 'feature/campaign-k']
+    branches: ['main', 'feature/campaign-j', 'feature/campaign-k', 'feature/campaign-l']
     paths:
       - '.gitattributes'
       - 'aetheratlas/**'
@@ -76,9 +76,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: python tools/release_evidence.py
       - run: python tools/campaign_g_evidence.py
+      - run: python tools/l_preview_evidence.py
+      - run: python tools/l_capacity_evidence.py
       - run: python -m build --wheel --sdist
       - run: python -m build --wheel --sdist --outdir dist/adapters adapters
-      - run: python tools/offline_smoke.py --campaign-k
+      - run: python tools/offline_smoke.py --campaign-l
       - if: runner.os == 'Linux'
         run: bash install.sh
       - if: runner.os == 'Windows'
@@ -157,6 +159,8 @@ jobs:
             verification-j/browser-alpha.png
             verification-j/four-k/
             verification-j/long-movie/
+            verification-l/*.json
+            verification-l/capacity-contact-sheet.png
           if-no-files-found: warn
 
   platform-visual-parity:

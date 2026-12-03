@@ -79,3 +79,60 @@ def test_same_frame_single_flight_and_api(tmp_path):
         assert app.state.previews.stats()["misses"]==1
         assert app.state.previews.stats()["hits"]==1
     assert app.state.previews.stats()["entries"]==0
+
+
+def test_date_and_dataset_content_invalidation(tmp_path):
+    from aetheratlas.project import sha
+    w=Workspace(create_example(tmp_path/"map",seconds=1))
+    a,rev=w.snapshot()
+    c=PreviewCache()
+    original=c.get(a,0)
+    doc=a.project.model_dump(mode="json")
+    doc["scenes"][0]["year"]=2024
+    b,rev=w.save(doc,rev)
+    changed=c.get(b,0)
+    assert changed.metadata!=original.metadata
+    assert json.loads(changed.metadata)["year_label"]!=json.loads(original.metadata)["year_label"]
+    fixture={"type":"FeatureCollection","features":[{"type":"Feature","id":"p",
+             "properties":{"name":"Test"},"geometry":{"type":"Point","coordinates":[20,39]}}]}
+    d,rev=w.import_geojson(canonical(fixture),"test-points","illustration","illustrative",rev)
+    doc=d.project.model_dump(mode="json")
+    doc["scenes"][0]["layers"].append({"id":"test-points","type":"geometry",
+        "dataset":"test-points","role":"illustrative","source_ids":["illustration"]})
+    d,rev=w.save(doc,rev)
+    first=c.get(d,0)
+    fixture["features"][0]["geometry"]["coordinates"]=[24,39]
+    raw=canonical(fixture)
+    doc=d.project.model_dump(mode="json")
+    data=next(x for x in doc["datasets"] if x["id"]=="test-points")
+    data["path"]="datasets/"+sha(raw)+".geojson"
+    data["sha256"]=sha(raw)
+    (w.root/data["path"]).write_bytes(raw)
+    e,_=w.save(doc,rev)
+    second=c.get(e,0)
+    assert c.key(d,0,"draft")!=c.key(e,0,"draft")
+    assert second.metadata!=first.metadata
+    assert second.png==render_frame(e.compile(0,"draft").display)
+    assert second.metadata==canonical(e.compile(0,"draft").metadata)
+
+
+def test_api_rejects_tamper_even_with_unchanged_stamp(tmp_path,monkeypatch):
+    root=create_example(tmp_path/"map",seconds=1)
+    app=create_app(root,test_host="testserver")
+    store=app.state.workspace
+    with TestClient(app) as client:
+        rev=client.get("/api/project").json()["revision"]
+        params={"revision":rev,"frame":0}
+        original=client.get("/api/preview",params=params)
+        assert original.status_code==200
+        path=root/store.atlas.project.datasets[0].path
+        data=path.read_bytes()
+        stamp=store.data_stamp
+        monkeypatch.setattr(store,"stamp",lambda atlas:stamp)
+        # Reproduce metadata collision independently of host stat semantics.
+        path.write_bytes(bytes([data[0]^1])+data[1:])
+        assert client.get("/api/preview",params=params).status_code==422
+        assert client.get("/api/inspect",params=params).status_code==422
+        path.write_bytes(data)
+        restored=client.get("/api/preview",params=params)
+        assert restored.status_code==200 and restored.content==original.content

@@ -185,7 +185,8 @@ def create_app(root,port=8765,*,test_host=None):
         return Response((STATIC/"style.css").read_bytes(),media_type="text/css")
 
     def snapshot(revision=None):
-        atlas,rev=store.snapshot()
+        # A cache hit must not trust timestamps alone (especially on Windows).
+        atlas,rev=store.snapshot(verify_content=True)
         if revision is not None and revision!=rev:
             raise RevisionConflict("stale preview revision")
         return atlas,rev

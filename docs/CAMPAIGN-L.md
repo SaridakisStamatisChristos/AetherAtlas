@@ -1,18 +1,16 @@
 # Campaign L — performance, extensibility and production research
 
-Stacked development base: K closure candidate ce5dea8. K's exact-revision full integration is a separate acceptance gate; do not merge L before K is verified.
+Stacked on K closure candidate ce5dea8; K full integration was green. Neither K nor L merged yet. This ledger distinguishes scoped evidence from final exact-head acceptance.
 
-## Contract / current disposition
-
-| Gate | State | Implementation and evidence required |
+| Gate | State before final matrix | Acceptance / limitations |
 |---|---|---|
-| L1 | IN_PROGRESS | Existing projection, spatial LOD and graticule LRU retained. New bounded encoded preview cache; same immutable snapshot and output contract, exact bytes and scene hashes, source/date/viewport/profile/asset invalidation. Scoped adversarial tests and dense workload benchmark pending CI. Latest-request async prioritization and cancellation under load remain open. |
-| L2 | IN_PROGRESS | Profile actual representative hot paths first. Differential correctness and measured timing for any optional optimized kernels, always retain reference path. |
-| L3 | NOT_STARTED | Optional acceleration with deterministic CPU reference and explicit hardware/backend; GPU hardware evidence required for claims. |
-| L4 | IN_PROGRESS | Versioned trusted local extension contract, compatibility and failure recovery; no executable code loaded from untrusted projects. |
-| L5 | IN_PROGRESS | Hashed immutable work units, deterministic frame coverage, worker retry, corruption detection and full release matrix; LAN execution optional and explicitly enabled only. |
+| L1 | PARTIAL | Cache and latest-preview scheduler verified in scoped CI. Final content-hash boundary and isolated date/dataset regressions pending. |
+| L2 | VERIFIED scoped | Measured bulk coordinate serializer on both platforms with exact SVG/PNG/metadata parity. Reference default retained. |
+| L3 | PARTIAL | Explicit CUDA globe lighting experiment, CPU reference/fallback and strict parity guard implemented. Actual CUDA hardware result not observed; no GPU speed claim. |
+| L4 | PARTIAL | Reader, projection point-transform and transparent component export verified in scoped CI; no arbitrary native scene projection registration or plugin-driven timeline integration. Trusted operator invocation only. |
+| L5 | PARTIAL | Local spawned workers, exact frames, snapshot and recovery scoped verified. Capacity profile, installed-wheel proof, final matrix and independent visual inspection pending. Optional LAN omitted to preserve local-only target. |
 
-L1 decisions: keep cache in process, do not persist or share mutable scene objects. 32 MiB encoded PNG+metadata budget and 16-entry LRU; bounded metadata keys; single-flight lock and no hidden fidelity loss. Independent inspector retains no-render-on-cache-miss semantics. Asset drift fails; changing pinned fonts at runtime requires restart. Studio refresh continues to validate referenced datasets and rejects changed project revisions before returning cached preview. Cold/warm benchmark reports actual times, process peak RSS and hash equality; no performance claim until measured. Server-side latest-priority cancellation and memory attribution beyond encoded bytes are not complete. No new dependencies or GPU claims.
+Cache entries remain bounded to 32 MiB/16 immutable encoded results. Assets pinned; no feature reduction. Preview API verifies input content before and after render, including metadata-collision adversary. This costs additional file hashing; measure that overhead independently. Native GEOS/Skia cancellation remains cooperative. No new mandatory dependency.
 
 ## Observed evidence and L1 continuation
 - K closure ce5dea8: full A–K matrix [47133449115](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47133449115) all four jobs succeeded, including Windows and Ubuntu, visual parity, pinned catalog and installed independent adapter. K scoped rerun also green. PR #6 remains unmerged; PR #7 is stacked.
@@ -50,3 +48,10 @@ L4 adds explicitly approved projection forward/inverse point transformations (CR
 New explicit `gpu-globe` command, separately installed CuPy/CUDA runtime required. CPU projection, geographic membership, alpha mask and scene evaluation remain unchanged; only the tiled RGB lighting equation uses the selected CUDA device. CPU reference default. Compare every output pixel against the independently evaluated CPU globe (RGB max error 1, exact alpha, identical repeat GPU output); failure/unavailable dependency falls back to original CPU pixels unless strict mode requests an error. Bounded private device pool, actual device/runtime metadata and end-to-end timing distributions. This is intentionally a narrow compute experiment, not full GPU vector rasterization. Hardware execution and any speed advantage are UNVERIFIED until a real device runs the strict test. Default jobs remain CPU; no automatic dependency acquisition or GPU claim.
 
 Example: `python -m aetheratlas.cli gpu-globe --backend cuda --device 0 --strict --size 720 --out globe.png`. Install compatible CuPy separately following its official documentation; no CUDA package added to core requirements. Without strict mode, report identifies actual fallback.
+
+## Final integration candidate
+Revision 68291cf [47143738529](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47143738529): both scoped jobs passed, including L4 projection/overlay examples and GPU fallback tests. Actual CUDA execution is conditional on a compatible device/dependency; no hardware certification inferred from green CPU CI.
+
+Final batch: strict content verification at studio snapshot boundary; date and content-addressed dataset change regression, adversarial same-stat tamper/recovery proof; measured 24 dense frames with 1/2/4 workers, per-worker peak RSS, disk footprint and exact frame-set comparison, resume, contact sheet and content-check latency. Extend full release integration to L and rerun K's pinned consumer/voice lane on L. Installed-wheel L smoke exercises local job and CPU globe under the existing Python audit guard. No independent manual visual review or new CI outcome asserted until observed.
+
+Residual limits: no LAN service (optional, local-only design); GPU hardware and performance unverified, strict command available for user CUDA machine; custom projection API is point transform only, custom render component separate transparent overlay only; native project/timeline plugin registration not implemented. Full v1.0 claim must acknowledge these limits or receive explicit scope acceptance.

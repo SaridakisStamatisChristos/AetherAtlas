@@ -11,6 +11,7 @@ from pathlib import Path
 import importlib.metadata
 import json
 import multiprocessing
+import os
 import platform
 import shutil
 import sys
@@ -182,6 +183,27 @@ def render_one(atlas,frame,profile):
         return render_frame(scene.display),canonical(scene.metadata)
 
 
+def peak_rss_bytes():
+    if os.name!="nt":
+        import resource
+        rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(rss*(1024 if platform.system()=="Linux" else 1))
+    import ctypes
+    from ctypes import wintypes
+    class Counters(ctypes.Structure):
+        _fields_=[("cb",wintypes.DWORD),("PageFaultCount",wintypes.DWORD)]+[(s,ctypes.c_size_t) for s in
+          ("PeakWorkingSetSize","WorkingSetSize","QuotaPeakPagedPoolUsage","QuotaPagedPoolUsage",
+           "QuotaPeakNonPagedPoolUsage","QuotaNonPagedPoolUsage","PagefileUsage","PeakPagefileUsage")]
+    c=Counters()
+    c.cb=ctypes.sizeof(c)
+    ctypes.windll.kernel32.GetCurrentProcess.restype=wintypes.HANDLE
+    ctypes.windll.psapi.GetProcessMemoryInfo.argtypes=[wintypes.HANDLE,ctypes.POINTER(Counters),wintypes.DWORD]
+    ctypes.windll.psapi.GetProcessMemoryInfo.restype=wintypes.BOOL
+    if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(),ctypes.byref(c),c.cb):
+        raise OSError("GetProcessMemoryInfo failed")
+    return int(c.PeakWorkingSetSize)
+
+
 def run_range(root,digest,start,end):
     root,spec,atlas=load(root,digest)
     if not spec["start_frame"]<=start<end<=spec["end_frame"]:
@@ -203,7 +225,7 @@ def run_range(root,digest,start,end):
         atomic_write(receipt,canonical({"job_sha256":digest,"frame":frame,
             "png_sha256":sha(data),"scene_sha256":sha(metadata)}),overwrite=False)
         rendered+=1
-    return {"start":start,"end":end,"rendered":rendered,"reused":reused}
+    return {"start":start,"end":end,"rendered":rendered,"reused":reused,"pid":os.getpid(),"peak_rss_bytes":peak_rss_bytes()}
 
 
 def verify_frames(root,digest,spec):
