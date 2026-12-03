@@ -4,7 +4,8 @@ import tempfile
 import os
 import shutil
 from .project import canonical, atomic_write, git_blob, sha, file_sha, read_json, local_path, fail, MAX_DATA, MAX_FEATURES
-from .geo import load_features
+from .geo import load_features, geometry, seam_parts
+from shapely.geometry import mapping, MultiPolygon
 
 COMMIT="f1890d9f152c896d250a77557a5751a93d494776"
 REPO="https://github.com/nvkelso/natural-earth-vector"
@@ -25,17 +26,59 @@ CATALOG={
 "ne_50m_rivers_lake_centerlines":"6f9d88ea3498448c7f29f458ce42a771a36bd6be"}
 VIEWPOINT="Natural Earth default de facto depiction; not legal recognition or historical borders. Original attributes retained."
 
-def normalize(raw,name):
+REPAIR_POLYGONS={"ne_10m_admin_0_countries","ne_10m_lakes"}
+EMPTY_RIVERS={"ne_10m_rivers_lake_centerlines","ne_50m_rivers_lake_centerlines"}
+
+def normalize(raw,name,diagnostics=None):
+    """Normalize only authenticated catalog bytes (caller checks pinned blob).
+
+    The original raw feature and all its attributes remain in the raw pack.
+    Empty river records have no spatial representation. Polygon repairs are
+    limited to the identified catalog entries and the existing area-preserving
+    GEOS repair contract; every change is recorded and replayed on verification.
+    """
     if not isinstance(raw,dict) or raw.get("type")!="FeatureCollection" or not isinstance(raw.get("features"),list):
         fail("expected pinned GeoJSON FeatureCollection")
     if len(raw["features"])>MAX_FEATURES:
         fail("pack feature cap exceeded")
-    # Keep every property and geometry; only add deterministic namespaced IDs.
+    changes=[];features=[]
     for i,f in enumerate(raw["features"]):
         if not isinstance(f,dict) or f.get("type")!="Feature":
             fail("invalid pack feature")
-        f["id"]=f"{name}-{i:06d}"
-    return canonical(raw)
+        fid=f"{name}-{i:06d}"
+        f={**f,"id":fid}
+        g=f.get("geometry")
+        if name in EMPTY_RIVERS and isinstance(g,dict) and g.get("type") in ("LineString","MultiLineString") and g.get("coordinates")==[]:
+            changes.append({"feature_id":fid,"action":"omit-empty-geometry","source_index":i,
+                            "raw_feature_sha256":sha(canonical(f)),"reason":"source contains no positions"})
+            continue
+        if name in REPAIR_POLYGONS:
+            record={}
+            try:
+                fixed=geometry(g,repair_record=record)
+            except Exception as exc:
+                fail(f"{fid}: {exc}")
+            if record:
+                # The internal geometry may be longitude-unwrapped. Convert
+                # only repaired features back to strict CRS84 seam components.
+                cells=list(seam_parts(fixed))
+                if not cells or any(c.geom_type!="Polygon" for c in cells):
+                    fail(f"{fid}: repair has no valid polygonal CRS84 components")
+                normalized=cells[0] if len(cells)==1 else MultiPolygon(cells)
+                import json
+                native=json.loads(canonical(mapping(normalized)))
+                checked=geometry(native)
+                if abs(checked.area-fixed.area)>max(1e-8,abs(fixed.area)*1e-10):
+                    fail(f"{fid}: normalized repair changes planar QA area")
+                f["geometry"]=native
+                changes.append({"feature_id":fid,"source_index":i,"action":"area-preserving-polygon-repair",
+                                "normalized_geometry_sha256":sha(canonical(native)),**record})
+        features.append(f)
+    if not features:
+        fail("pack contains no spatial features after normalization")
+    if diagnostics is not None:
+        diagnostics.extend(changes)
+    return canonical({**raw,"features":features})
 
 def prepare(source,destination,names):
     source=Path(source).resolve();dest=Path(destination).resolve()
@@ -58,13 +101,14 @@ def prepare(source,destination,names):
             raw_path="raw/"+name+".geojson"
             native_path="native/"+name+".geojson"
             atomic_write(stage/raw_path,raw)
-            normalized=normalize(read_json(stage/raw_path,MAX_DATA),name)
+            changes=[]
+            normalized=normalize(read_json(stage/raw_path,MAX_DATA),name,changes)
             atomic_write(stage/native_path,normalized)
             fs,n=load_features(stage/native_path)
             records.append({"id":name,"raw":raw_path,"native":native_path,"git_blob":CATALOG[name],
                             "raw_sha256":sha(raw),"native_sha256":sha(normalized),"features":len(fs),"vertices":n,
                             "source":f"{REPO}/blob/{COMMIT}/geojson/{name}.geojson",
-                            "license":"Public domain (Natural Earth)","viewpoint":VIEWPOINT})
+                            "license":"Public domain (Natural Earth)","viewpoint":VIEWPOINT,"normalization":changes})
         manifest={"schema_version":1,"version":"5.1.2","commit":COMMIT,"records":records}
         atomic_write(stage/"pack.json",canonical(manifest))
         verify(stage)
@@ -97,8 +141,11 @@ def verify(root):
             fail("pack file byte limit exceeded")
         if git_blob(src.read_bytes())!=CATALOG[name] or file_sha(src)!=rec.get("raw_sha256") or file_sha(dst)!=rec.get("native_sha256"):
             fail("pack checksum mismatch")
-        if sha(normalize(read_json(src,MAX_DATA),name))!=rec["native_sha256"]:
+        changes=[]
+        if sha(normalize(read_json(src,MAX_DATA),name,changes))!=rec["native_sha256"]:
             fail("pack normalized content differs from pinned source")
+        if rec.get("normalization",[])!=changes:
+            fail("pack normalization ledger differs from pinned source")
         fs,n=load_features(dst)
         if rec.get("features")!=len(fs) or rec.get("vertices")!=n:
             fail("pack feature inventory mismatch")
@@ -131,7 +178,7 @@ def install(root,workspace,name,scene_id):
         elif file_sha(dest)!=rec["native_sha256"]:
             fail("pack dataset hash collision")
         try:
-            doc["sources"].append({"id":source_id,"title":"Natural Earth 5.1.2 / "+name,"rights":rec["license"],"locator":rec["source"],"author":"Natural Earth","notes":rec["viewpoint"]})
+            doc["sources"].append({"id":source_id,"title":"Natural Earth 5.1.2 / "+name,"rights":rec["license"],"locator":rec["source"],"author":"Natural Earth","notes":rec["viewpoint"]+f" Normalized records: {len(rec.get('normalization',[]))}; original bytes and repair ledger retained in source pack."})
             doc["datasets"].append({"id":name,"path":path,"sha256":rec["native_sha256"],"source_ids":[source_id],"role":role})
             if name.endswith("_land") and "boundary" not in name:
                 # Explicit land-pack installation replaces lower-resolution land

@@ -55,3 +55,54 @@ def test_pack_tamper_and_install(tmp_path,monkeypatch):
     p.write_bytes(p.read_bytes()+b" ")
     with pytest.raises(AtlasError,match="checksum"):
         packs.verify(dest)
+
+
+def test_catalog_empty_river_records_are_logged_not_silently_removed(tmp_path,monkeypatch):
+    from aetheratlas import packs
+    from aetheratlas.project import git_blob,canonical
+    name="ne_50m_rivers_lake_centerlines"
+    src=tmp_path/"source";src.mkdir()
+    raw={"type":"FeatureCollection","features":[
+        {"type":"Feature","properties":{"name":"empty record"},"geometry":{"type":"MultiLineString","coordinates":[]}},
+        {"type":"Feature","properties":{"name":"river"},"geometry":{"type":"LineString","coordinates":[[20,35],[21,36]]}}]}
+    data=canonical(raw);(src/(name+".geojson")).write_bytes(data)
+    monkeypatch.setitem(packs.CATALOG,name,git_blob(data))
+    dest=tmp_path/"pack";manifest=packs.prepare(src,dest,[name])
+    rec=manifest["records"][0]
+    assert rec["features"]==1 and len(rec["normalization"])==1
+    assert rec["normalization"][0]["source_index"]==0
+    assert rec["normalization"][0]["action"]=="omit-empty-geometry"
+    assert (dest/rec["raw"]).read_bytes()==data
+    assert packs.verify(dest)==manifest
+    manifest["records"][0]["normalization"]=[]
+    (dest/"pack.json").write_bytes(canonical(manifest))
+    with pytest.raises(AtlasError,match="normalization ledger"):
+        packs.verify(dest)
+
+def test_catalog_polygon_spike_repair_preserves_area_and_generic_rejection(tmp_path,monkeypatch):
+    from aetheratlas import packs
+    from aetheratlas.project import git_blob,canonical
+    from aetheratlas.geo import load_features
+    name="ne_10m_lakes"
+    spike={"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[1,2],[1,3],[1,2],[0,2],[0,0]]]}
+    with pytest.raises(AtlasError,match="invalid geometry"):
+        geometry(spike)
+    raw={"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"spike"},"geometry":spike}]}
+    src=tmp_path/"source";src.mkdir()
+    data=canonical(raw);(src/(name+".geojson")).write_bytes(data)
+    monkeypatch.setitem(packs.CATALOG,name,git_blob(data))
+    dest=tmp_path/"pack";rec=packs.prepare(src,dest,[name])["records"][0]
+    assert len(rec["normalization"])==1
+    assert rec["normalization"][0]["action"]=="area-preserving-polygon-repair"
+    assert rec["normalization"][0]["planar_degree2_area_delta"]==pytest.approx(0)
+    assert (dest/rec["raw"]).read_bytes()==data
+    fs,_=load_features(dest/rec["native"])
+    assert next(iter(fs.values())).geometry.area==pytest.approx(4)
+    assert packs.verify(dest)["records"][0]==rec
+
+def test_catalog_rejects_materially_changed_polygon():
+    from aetheratlas import packs
+    bow={"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":
+        {"type":"Polygon","coordinates":[[[0,0],[2,2],[0,2],[2,0],[0,0]]]}}]}
+    with pytest.raises(AtlasError,match="materially change"):
+        packs.normalize(bow,"ne_10m_lakes",[])
