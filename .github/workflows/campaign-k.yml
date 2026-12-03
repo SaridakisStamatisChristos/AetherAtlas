@@ -1,7 +1,7 @@
 name: Campaign K scoped
 on:
   push:
-    branches: ['feature/campaign-k']
+    branches: ['feature/campaign-k', 'feature/campaign-l']
     paths: ['aetheratlas/**', 'adapters/**', 'tests/**', 'tools/**', 'schemas/**', '.github/workflows/campaign-k.yml']
   workflow_dispatch:
 permissions:

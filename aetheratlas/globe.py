@@ -78,12 +78,21 @@ def png_uri(rgba):
     Image.fromarray(rgba).save(stream,format="PNG")
     return "data:image/png;base64,"+base64.b64encode(stream.getvalue()).decode("ascii")
 
-def sphere_image(size,camera,style="cinematic"):
+def shade_samples(x,y,z,is_land,style,xp=np):
+    """Same lighting equation on NumPy or an explicitly selected array backend."""
+    ocean=xp.array([24,67,92] if style=="cinematic" else [196,180,148])
+    earth=xp.array([163,165,116] if style=="cinematic" else [117,100,74])
+    light=xp.clip(-.38*x+.45*y+.81*z,0,1)
+    base=xp.where(is_land[:,None],earth,ocean)
+    rgb=base*(.53+.47*light[:,None])+xp.array([6,14,20] if style=="cinematic" else [22,18,12])*(1-z[:,None])**3
+    return xp.rint(xp.clip(rgb,0,255)).astype(xp.uint8)
+
+
+def sphere_image(size,camera,style="cinematic",*,shader=shade_samples):
     if style not in ("cinematic","engraved"):fail("unknown globe visual style")
     if type(size) is not int or not 64<=size<=1600: fail("globe raster size outside 64–1600")
     axis=(np.arange(size,dtype=float)+.5)*2/size-1
     rgba=np.zeros((size,size,4),dtype=np.uint8)
-    ocean=np.array([24,67,92] if style=="cinematic" else [196,180,148]);earth=np.array([163,165,116] if style=="cinematic" else [117,100,74])
     shape=land()
     # Row tiles bound scratch memory independently of full raster dimensions.
     for start in range(0,size,128):
@@ -93,11 +102,8 @@ def sphere_image(size,camera,style="cinematic"):
         xv,yv=x[valid],y[valid];z=np.sqrt(np.maximum(0,1-rr[valid]))
         lon,lat=inverse(xv,yv,camera)
         is_land=contains_xy(shape,lon,lat)
-        light=np.clip(-.38*xv+.45*yv+.81*z,0,1)
-        base=np.where(is_land[:,None],earth,ocean)
-        rgb=base*(.53+.47*light[:,None])+np.array([6,14,20] if style=="cinematic" else [22,18,12])*(1-z[:,None])**3
         tile=rgba[start:stop]
-        tile[valid,:3]=np.rint(np.clip(rgb,0,255)).astype(np.uint8)
+        tile[valid,:3]=shader(xv,yv,z,is_land,style)
         tile[valid,3]=255
     return rgba
 
