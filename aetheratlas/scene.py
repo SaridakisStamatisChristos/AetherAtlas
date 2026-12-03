@@ -47,7 +47,8 @@ class Atlas:
     """Load immutable project snapshot once. Per-projection caches bounded by project limits."""
     def __init__(self,workspace):
         self.root,self.project=load_project(workspace)
-        self.data=datasets_for(self.root,self.project)
+        self.repairs=[]
+        self.data=datasets_for(self.root,self.project,self.repairs)
         self.asset_hashes=check_assets()
         self.project_hash=sha(canonical(self.project))
         self.sources={s.id:s for s in self.project.sources}
@@ -295,7 +296,7 @@ class Atlas:
             surface.append(text(x1,height*.065,"PLATE "+scene.id.upper(),9*k,theme.muted,anchor="end"))
         metadata={"project":p.id,"frame":frame,"scene":scene.id,"year":year,"year_label":year_text(year),
                   "source_ids":sorted(source_ids),"statuses":sorted(statuses),"hidden_labels":hidden,"warnings":warnings,
-                  "projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
+                  "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,
                   "width":width,"height":height,"fps":settings.fps}

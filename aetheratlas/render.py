@@ -182,7 +182,7 @@ def render_frame(display,format="png"):
         fail("Skia rejected generated SVG display list")
     dom.setContainerSize(skia.Size(display.width,display.height))
     dom.render(surface.getCanvas())
-    data=surface.makeImageSnapshot().encodeToData(skia.kPNG)
+    data=surface.makeImageSnapshot().encodeToData(skia.kPNG,100)
     if data is None:
         fail("Skia PNG encoding failed")
     return bytes(data)

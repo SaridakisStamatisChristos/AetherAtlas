@@ -5,3 +5,6 @@
 - Local sandbox has Python 3.13, GEOS, PROJ, Pillow and FFmpeg but no Skia, no direct GitHub or package network; GitHub Actions is the target-platform execution environment.
 - Natural Earth land and Noto fonts/license: target Git blob SHAs exactly match pinned upstream blobs (verified via GitHub create_blob return).
 - The newly generated geographic and temporal kernels have not yet been executed on the target revision. Do not treat file presence as PASS.
+
+- A0 repair run 47065786693 passed on both OSes; Ubuntu plate visually inspected.
+- Scoped run 47067225514: 6 tests passed, 7 failed. Root causes: Natural Earth source ring 78 contains a zero-area spike at [-132.710008,54.040009], and Skia encodeToData requires quality argument. Source raw blob preserved. Explicit pinned-source-only GEOS repair with hashes/planar area delta and strict rejection for other imports; stable longitude offset arithmetic; PNG quality argument fixed. Reverification pending.

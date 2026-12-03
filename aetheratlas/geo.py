@@ -6,12 +6,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from pyproj import Geod, Transformer, network
-from shapely import affinity
+from shapely import affinity, make_valid
 from shapely.geometry import Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, box
 from shapely.ops import transform
 from shapely.validation import explain_validity
 
-from .project import AtlasError, MAX_DATA, MAX_FEATURES, MAX_VERTICES, fail, local_path, read_json
+from .project import AtlasError, MAX_DATA, MAX_FEATURES, MAX_VERTICES, fail, local_path, read_json, git_blob, sha, canonical
 
 network.set_network_enabled(False)
 GEOD = Geod(ellps="WGS84")
@@ -32,16 +32,18 @@ def unwrap(coords):
     if not points:
         fail("empty line or ring")
     output = [points[0]]
-    for (x,y), (prev,_) in zip(points[1:],points):
+    offset = 0
+    for (x,y), (prev,prev_y) in zip(points[1:],points):
         dx = x-prev
-        # The two coordinate representations of an explicitly cut pole edge
-        # are different sides of the world polygon, not an ordinary short arc.
-        if abs(dx) == 360 and abs(y) == 90 and y == _:
-            output.append((output[-1][0]+dx,y))
-        else:
-            if abs(dx) == 180:
+        # Explicit pole edge joins the two cut sides of the world.
+        if not (abs(dx)==360 and abs(y)==90 and y==prev_y):
+            if abs(dx)==180:
                 fail("ambiguous 180 degree edge; insert an explicit waypoint")
-            output.append((output[-1][0]+(dx+180)%360-180,y))
+            if dx>180:
+                offset-=360
+            elif dx<-180:
+                offset+=360
+        output.append((x+offset,y))
     return output
 
 
@@ -69,7 +71,7 @@ def polygon(coords):
     return Polygon(exterior,holes)
 
 
-def geometry(raw):
+def geometry(raw, *, repair_record=None):
     if not isinstance(raw,dict) or "coordinates" not in raw:
         fail("unsupported or missing GeoJSON geometry")
     kind, c = raw.get("type"),raw["coordinates"]
@@ -87,8 +89,27 @@ def geometry(raw):
         g = MultiPolygon([polygon(p) for p in c])
     else:
         fail(f"unsupported geometry type {kind!r}")
-    if g.is_empty or not g.is_valid:
-        fail(f"invalid geometry: {explain_validity(g)}")
+    if g.is_empty:
+        fail("empty geometry")
+    if not g.is_valid:
+        reason=explain_validity(g)
+        if repair_record is None or g.geom_type not in ("Polygon","MultiPolygon"):
+            fail(f"invalid geometry: {reason}")
+        # Narrow, explicit source-specific repair for the immutable Natural Earth land pack.
+        # Zero-area spike remnants may be removed; polygonal area/components must survive.
+        before=g.area
+        repaired=make_valid(g)
+        polys=[p for p in parts(repaired) if p.geom_type=="Polygon"]
+        discarded=[p.geom_type for p in parts(repaired) if p.geom_type!="Polygon"]
+        new=polys[0] if len(polys)==1 else MultiPolygon(polys)
+        delta=new.area-before
+        if new.is_empty or not new.is_valid or abs(delta)>max(1e-8,abs(before)*1e-10):
+            fail(f"pinned basemap repair would materially change planar QA area: {reason}")
+        repair_record.update({"reason":reason,"before_sha256":sha(canonical(raw)),
+                              "after_wkb_sha256":sha(new.wkb),"planar_degree2_area_delta":delta,
+                              "polygon_components":len(polys),"discarded_zero_area_components":discarded,
+                              "valid_after":True,"method":"GEOS make_valid, polygonal components only"})
+        g=new
     return g
 
 
@@ -177,7 +198,9 @@ def vertex_count(coords):
     return sum(vertex_count(c) for c in coords)
 
 
-def load_features(path, *, bundled=False):
+def load_features(path, *, bundled=False, repairs=None):
+    if bundled and git_blob(path.read_bytes()) != '04811d72fff2701ec67587e30ad8942675b511e3':
+        bundled=False
     data=read_json(path,MAX_DATA)
     if not isinstance(data,dict) or data.get("type")!="FeatureCollection" or not isinstance(data.get("features"),list):
         fail("expected GeoJSON FeatureCollection")
@@ -208,15 +231,19 @@ def load_features(path, *, bundled=False):
         properties=feature.get("properties") or {}
         if not isinstance(properties,dict):
             fail(f"feature {fid}: properties must be object")
-        result[fid]=Feature(fid,str(properties.get("name",properties.get("NAME","")))[:160],geometry(raw))
+        record={} if bundled else None
+        geom=geometry(raw,repair_record=record)
+        if record and repairs is not None:
+            repairs.append(dict(record,feature_id=fid))
+        result[fid]=Feature(fid,str(properties.get("name",properties.get("NAME","")))[:160],geom)
     return result,count
 
 
-def datasets_for(root,project):
+def datasets_for(root,project,repairs=None):
     data={}
     total=0
     for d in project.datasets:
-        fs,n=load_features(local_path(root,d.path),bundled=d.id=="base" and d.role=="modern-basemap")
+        fs,n=load_features(local_path(root,d.path),bundled=d.id=="base" and d.role=="modern-basemap",repairs=repairs)
         data[d.id]=fs
         total+=n
         if total>MAX_VERTICES or sum(map(len,data.values()))>MAX_FEATURES:
