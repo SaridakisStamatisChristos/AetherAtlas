@@ -1,0 +1,2 @@
+# Agent instructions
+Read [AGENTS.md](AGENTS.md) for the repository contract. For documentary video requests, activate the aetheratlas-director skill; see [.agents/skills/aetheratlas-director/SKILL.md](.agents/skills/aetheratlas-director/SKILL.md). Use the repository venv/CLI and actual schema/manifest checks. The equivalent Gemini-specific copy is maintained in .gemini/skills. No vendor API is required by the renderer.

@@ -101,6 +101,16 @@ aetheratlas package my-atlas --out atlas-package.zip
 
 For terrain and print extras, install `python -m pip install -c requirements-lock.txt -e '.[terrain,print]'` in the project environment. Network access is needed for dependency acquisition, not normal rendering.
 
+## AI-directed video production in VS Code
+
+Use **AetherAtlas Director** from OpenAI Codex, Claude Code or Gemini CLI. All three share the same production workflow, native skill discovery paths, real CLI commands and source-aware verification rules. The agent plans the story, authors a validated local project, renders previews, creates a video and verifies the output; AetherAtlas performs rendering locally. No new vendor API or MCP server is necessary.
+
+| OpenAI Codex | Claude Code | Gemini CLI |
+|---|---|---|
+| [.agents skill](.agents/skills/aetheratlas-director/SKILL.md) | [.claude skill](.claude/skills/aetheratlas-director/SKILL.md) | [.gemini skill](.gemini/skills/aetheratlas-director/SKILL.md) |
+
+Open the repository in VS Code, install the engine and ask: **"Use AetherAtlas Director to create a 60-second cinematic geography documentary. Render and verify the final 1080p MP4."** Optional narration uses a separately approved local Kokoro voice lock. Read the [full agent workflow and smoke instructions](docs/AGENT-DIRECTOR.md). The skill packaging is provider-neutral; authenticated live client sessions are not certified by the CLI smoke.
+
 ## Ready-to-edit examples
 
 | Template | Duration | Demonstrates |

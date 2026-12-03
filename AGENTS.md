@@ -10,3 +10,6 @@
 - Scoped tests during development; exact-revision full release matrix at integration.
 - Inspect actual visual artifacts; record evidence, failures and residual risks.
 - Preserve history; no unverified merge or edits to other repositories.
+
+## Agent-driven documentary production
+For a request to create a film, animated map or geography explainer (rather than change engine code), use [AetherAtlas Director](.agents/skills/aetheratlas-director/SKILL.md). Follow its production workflow and existing schemas. Render real files in a new production workspace, preserve source qualifications, and verify media before reporting completion. The identical skill is available in .claude/skills and .gemini/skills; the .agents copy is canonical.

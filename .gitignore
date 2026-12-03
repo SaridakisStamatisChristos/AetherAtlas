@@ -11,3 +11,6 @@ a0-output/
 verification-output/
 exports/
 cache/
+
+# Local director smoke outputs
+/director-smoke-output/
