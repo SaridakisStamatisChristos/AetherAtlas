@@ -164,3 +164,22 @@ aetheratlas cinema movie cinematic-study --out globe-4k --profile 4k --shot eart
 ```
 
 The movie composer maintains frame-verified shot chunks, invalidating changed shot inputs while retaining unrelated chunks; optional WAV/MP3 narration, exact frame timestamps, captions, poster, contact sheet and timing/source manifest. Author through the validated JSON editor or CLI (`cinema init/inspect/edit`); browser supports shot selection and frame seeking, long render jobs use CLI. See [Campaign J](docs/CAMPAIGN-J.md). The demo's elevation is explicitly synthetic; no authentic historical archive or photo is invented. CPU-only; no Blender or external map service.
+
+## Campaign K — documentary and scholarly exchange
+
+Export immutable, source-attributed still/transparent map plates or verified video segments, then use an independent standard-library adapter package. No consumer installation is needed for Atlas itself.
+
+```bash
+python -m pip install -e ./adapters
+aetheratlas exchange plate mediterranean --profile hd --hold-frames 90 --out map-plate
+atlas-exchange verify map-plate
+atlas-exchange adapt map-plate aetherscholar --out scholar-figure
+atlas-exchange adapt map-plate aetherpaper --out paper-scene
+atlas-exchange adapt map-plate docuframe --out documentary-beat
+aetheratlas exchange clip PATH_TO_SEGMENT_MANIFEST --out map-clip
+atlas-exchange adapt map-clip aetherscholar --out animated-figure
+aetheratlas script --help
+aetheratlas narration --help
+```
+
+Use a high-resolution native or cinematic 4K plate and its vector SVG for print workflows; figure IDs, bibliography, original checksums, and linked PNG/MP4 remain in the adapter output. Use the stable figure ID in the book's Markdown, HTML or LaTeX cross-reference. Native AetherPaper image scenes, MotionStudio still media import, DocuFrame photo beats, standalone HyperFrames and Scholar text import were exercised against pinned consumer versions. Atlas does not claim native AetherRendering or AetherCartoonStudio timeline import. For those consumers use the portable media assets. Optional local Kokoro requires explicit model/voice acquisition and a verified local lock; English only, no automatic download or cloud fallback. See [Campaign K contracts and exact evidence](docs/CAMPAIGN-K.md). The full integration matrix is required before consolidation.
