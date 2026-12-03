@@ -43,12 +43,12 @@ class Workspace:
             result.append((name,str(path.resolve()),st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_ino))
         return tuple(result)
 
-    def snapshot(self):
+    def snapshot(self,*,verify_content=False):
         with self.lock:
-            self.refresh()
+            self.refresh(verify_content=verify_content)
             return self.atlas,self.raw_hash
 
-    def refresh(self):
+    def refresh(self,*,verify_content=False):
         actual=file_sha(local_path(self.root,"project.json"))
         if actual!=self.raw_hash:
             fresh=Atlas(self.root)
@@ -57,7 +57,7 @@ class Workspace:
             self.data_stamp=self.stamp(fresh)
         else:
             stamp=self.stamp(self.atlas)
-            if stamp!=self.data_stamp:
+            if verify_content or stamp!=self.data_stamp:
                 validate_data_files(self.root,self.atlas.project)
                 self.data_stamp=stamp
 

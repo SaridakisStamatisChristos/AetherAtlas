@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-CAMPAIGN_J="--campaign-j" in sys.argv
+CAMPAIGN_L="--campaign-l" in sys.argv
+CAMPAIGN_K=CAMPAIGN_L or "--campaign-k" in sys.argv
+CAMPAIGN_J=CAMPAIGN_K or "--campaign-j" in sys.argv
 CAMPAIGN_I=CAMPAIGN_J or "--campaign-i" in sys.argv
 CAMPAIGN_H=CAMPAIGN_I or "--campaign-h" in sys.argv
 CAMPAIGN_G=CAMPAIGN_H or "--campaign-g" in sys.argv
@@ -102,6 +104,38 @@ raise SystemExit(main(sys.argv[1:]))
         cli("cinema","frame","cinema-demo","--frame","48","--format","svg","--transparent","--out","archive.svg")
         cli("cinema","movie","cinema-demo","--shot","plate","--profile","low","--out","cinema-movie","--resume")
         assert (temp/"cinema-movie/film.mp4").stat().st_size>0
+    if CAMPAIGN_K:
+        cli("exchange","plate","test-project","--frame","12","--profile","low","--transparent","--hold-frames","72","--out","exchange-plate")
+        cli("exchange","clip",next((temp/"test-project/exports").glob("*.segment.json")),"--out","exchange-clip")
+        # A second clean environment proves the independent adapter has no Atlas dependency.
+        adapter_venv=temp/"adapter-venv"
+        run([sys.executable,"-m","venv",adapter_venv])
+        adapter_python=adapter_venv/("Scripts/python.exe" if os.name=="nt" else "bin/python")
+        adapter_wheel=next((ROOT/"dist/adapters").glob("aetheratlas_exchange-*.whl"))
+        run([adapter_python,"-m","pip","install","--no-index",adapter_wheel],cwd=temp,env=env)
+        run([adapter_python,"-m","pip","check"],cwd=temp,env=env)
+        adapter_guard=guard.replace("from aetheratlas.cli import main","from atlas_exchange.cli import main")
+        def adapter(*args):
+            run([adapter_python,"-I","-c",adapter_guard,*args],cwd=temp,env=env)
+        run([adapter_python,"-I","-c","import importlib.util; assert importlib.util.find_spec('aetheratlas') is None"],cwd=temp,env=env)
+        adapter("verify","exchange-plate")
+        adapter("verify","exchange-clip")
+        adapter("align","exchange-plate","--fps","30","--start","7")
+        adapter("adapt","exchange-plate","aetherscholar","--out","scholarly-plate")
+        adapter("adapt","exchange-clip","aetherscholar","--out","scholarly-clip")
+        for name in ("scholarly-plate","scholarly-clip"):
+            assert (temp/name/"figure.png").stat().st_size>0
+            assert "Source bibliography" in (temp/name/"figure.md").read_text(encoding="utf-8")
+        (OUT/"offline-exchange-smoke.txt").write_text("Independent adapter wheel installed with --no-index in clean venv without Atlas. Verified real transparent plate and H264 clip; exact FPS alignment and static/animated scholarly exports under Python DNS/connect audit guard.\n",encoding="utf-8")
+    if CAMPAIGN_L:
+        cli("render-job","prepare","test-project","frozen-job","--profile","low","--start","0","--end","2")
+        digest=hashlib.sha256((temp/"frozen-job/job.json").read_bytes()).hexdigest()
+        cli("render-job","run","frozen-job","--approved-sha256",digest)
+        cli("render-job","verify","frozen-job","--approved-sha256",digest)
+        cli("gpu-globe","--backend","cpu","--size","64","--repeats","1","--out","cpu-globe.png")
+        assert (temp/"frozen-job/frames/00000001.png").stat().st_size>0
+        assert json.loads((temp/"cpu-globe.png.json").read_text(encoding="utf-8"))["actual_backend"]=="cpu"
+        (OUT/"offline-l-smoke.txt").write_text("Installed core wheel: frozen local frame prepare/run/verify and CPU globe command succeeded under Python DNS/connect audit guard. Spawned workers and trusted subprocess extensions tested separately.\n",encoding="utf-8")
     for p in (temp/"still.png",temp/"still.svg",temp/"workspace.zip"):
         assert p.is_file() and p.stat().st_size>0
     run([python,"-I","-c","from aetheratlas.segment import read_segment; from pathlib import Path; s=read_segment(next(Path('test-project/exports').glob('*.segment.json'))); assert s.frames==24"],cwd=temp,env=env)

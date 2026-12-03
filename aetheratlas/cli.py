@@ -52,6 +52,18 @@ def parser():
     configure_analysis(sub)
     from .cinema_cli import configure as configure_cinema
     configure_cinema(sub)
+    from .exchange_cli import configure as configure_exchange
+    configure_exchange(sub)
+    from .script_plan import configure as configure_script
+    configure_script(sub)
+    from .local_narration import configure as configure_narration
+    configure_narration(sub)
+    from .extensions import configure as configure_extensions
+    configure_extensions(sub)
+    from .render_jobs import configure as configure_jobs
+    configure_jobs(sub)
+    from .gpu_globe import configure as configure_gpu_globe
+    configure_gpu_globe(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -171,6 +183,15 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="narration":
+        from .local_narration import execute as execute_narration
+        emit(execute_narration(args))
+    elif cmd=="script":
+        from .script_plan import execute as execute_script
+        emit(execute_script(args))
+    elif cmd=="exchange":
+        from .exchange_cli import execute as execute_exchange
+        emit(execute_exchange(args))
     elif cmd=="cinema":
         from .cinema_cli import execute as execute_cinema
         emit(execute_cinema(args))
@@ -180,6 +201,15 @@ def execute(args):
     elif cmd=="history":
         from .history_cli import execute as execute_history
         emit(execute_history(args))
+    elif cmd=="extension":
+        from .extensions import execute as execute_extension
+        emit(execute_extension(args))
+    elif cmd=="render-job":
+        from .render_jobs import execute as execute_jobs
+        emit(execute_jobs(args))
+    elif cmd=="gpu-globe":
+        from .gpu_globe import execute as execute_gpu_globe
+        emit(execute_gpu_globe(args))
     elif cmd=="print":
         from .print_atlas import export,PrintPlan
         from .project import read_json

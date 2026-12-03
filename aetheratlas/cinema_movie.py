@@ -137,7 +137,7 @@ def concat_list(counts,fps):
     return "".join(lines).encode("ascii")
 
 def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resume=False,cache_mib=1024,cancel=None,progress=None):
-    cinema=Cinema(workspace);engine=engine_identity();selected=select(cinema,chapter,shot)
+    cinema=workspace if isinstance(workspace,Cinema) else Cinema(workspace);engine=engine_identity();selected=select(cinema,chapter,shot)
     if type(cache_mib) is not int or not 32<=cache_mib<=32768:fail("cinematic cache cap must be 32–32768 MiB")
     w,h=dimensions(cinema.film.settings,profile);fps=cinema.film.settings.fps
     if w%2 or h%2:fail("H.264 requires even dimensions")

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aetheratlas-exchange"
+version = "1.0.0"
+description = "Independent local Atlas media exchange and consumer adapters"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+atlas-exchange = "atlas_exchange.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

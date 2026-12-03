@@ -1,10 +1,11 @@
-name: A-J release integration
+name: A-L release integration
 on:
   push:
-    branches: ['main', 'feature/campaign-j']
+    branches: ['main', 'feature/campaign-j', 'feature/campaign-k', 'feature/campaign-l']
     paths:
       - '.gitattributes'
       - 'aetheratlas/**'
+      - 'adapters/**'
       - 'tests/**'
       - 'tools/**'
       - 'examples/**'
@@ -45,7 +46,7 @@ jobs:
           }
           ffmpeg -version
           ffprobe -version
-      - run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]'
+      - run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]' -e ./adapters
       - name: Verify byte-exact bundled assets and committed datasets
         run: python -c "from pathlib import Path; from aetheratlas.project import check_assets; from aetheratlas.scene import Atlas; check_assets(); [Atlas(p.parent) for p in Path('examples').glob('*/project.json')]"
       - run: python -m pip check
@@ -75,8 +76,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: python tools/release_evidence.py
       - run: python tools/campaign_g_evidence.py
+      - run: python tools/l_preview_evidence.py
+      - run: python tools/l_capacity_evidence.py
       - run: python -m build --wheel --sdist
-      - run: python tools/offline_smoke.py --campaign-j
+      - run: python -m build --wheel --sdist --outdir dist/adapters adapters
+      - run: python tools/offline_smoke.py --campaign-l
       - if: runner.os == 'Linux'
         run: bash install.sh
       - if: runner.os == 'Windows'
@@ -155,6 +159,8 @@ jobs:
             verification-j/browser-alpha.png
             verification-j/four-k/
             verification-j/long-movie/
+            verification-l/*.json
+            verification-l/capacity-contact-sheet.png
           if-no-files-found: warn
 
   platform-visual-parity:
