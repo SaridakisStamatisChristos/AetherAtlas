@@ -115,7 +115,7 @@ def main():
     doc=atlas.project.model_dump(mode="json")
     # Duplicate the existing basemap layer, retaining its exact schema.
     layer=dict(doc["scenes"][0]["layers"][0])
-    layer.update(id="dense-overlay",dataset="dense",status="illustrative",source_ids=["illustration"])
+    layer.update(id="dense-overlay",dataset="dense",role="illustrative",status="illustrative",source_ids=["illustration"])
     doc["scenes"][0]["layers"].append(layer)
     atlas,rev=synthetic.save(doc,rev)
     start=time.perf_counter()

@@ -82,3 +82,27 @@ def test_wrapped_multipart_and_mercator_pole_clipping():
     pole=list(project_geometry(LineString([(20,80),(20,90)]),"mercator"))
     assert len(pole)==1
     assert inverse_xy(*pole[0].coords[-1],"mercator")[1]==pytest.approx(CUTOFF)
+
+
+def test_exclusive_territories_shared_edge_subdivision(tmp_path):
+    from aetheratlas.workspace import Workspace
+    w=Workspace(create_example(tmp_path/"history","historical-snapshots",seconds=3))
+    def collection(delta):
+        return {"type":"FeatureCollection","features":[
+            {"type":"Feature","id":"west","geometry":polygon(0,0,1,2)},
+            {"type":"Feature","id":"east","geometry":{"type":"Polygon","coordinates":[[
+                [1-delta,0],[2,0],[2,2],[1-delta,2],[1-delta,1],[1-delta,0]]]}}]}
+    from aetheratlas.project import canonical
+    _,rev=w.snapshot()
+    atlas,rev=w.import_geojson(canonical(collection(0)),"neighbors","illustration","illustrative",rev)
+    doc=atlas.project.model_dump(mode="json")
+    vs=doc["scenes"][0]["layers"][1]["versions"]
+    for i,(v,fid) in enumerate(zip(vs,("west","east"))):
+        v.update(dataset="neighbors",feature_id=fid,entity_id=f"polity-{i}",valid_from=-10,valid_to=10)
+    w.save(doc,rev)
+    atlas,rev=w.import_geojson(canonical(collection(.01)),"overlap","illustration","illustrative",w.snapshot()[1])
+    doc=atlas.project.model_dump(mode="json")
+    for v in doc["scenes"][0]["layers"][1]["versions"]:
+        v["dataset"]="overlap"
+    with pytest.raises(AtlasError,match="exclusive historical territories overlap"):
+        w.save(doc,rev)

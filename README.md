@@ -39,7 +39,7 @@ flowchart LR
 
 ![Actual sourced historical event map](docs/gallery/archival-dossier.jpg)
 
-Actual engine-generated stills from the scoped Ubuntu run [47074224998](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47074224998), not mockups. The rendered gallery step passed; the browser harness failed separately and is under repair.
+Actual engine-generated stills, not mockups. The expanded five-theme × two-aspect gallery and independent browser/cross-OS parity checks passed at `d8ed9b6` in [integration run 47081399146](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47081399146). The final closure revision requires its own CI result.
 
 ## Get started
 
@@ -67,6 +67,20 @@ Windows: use the same commands via ` .\atlas.ps1 ` after `install.ps1`. Ubuntu: 
 | world-seam-and-holes | Equal Earth, dateline, holes, 5 s |
 
 All six ready-to-edit directories are under [examples/](examples/). Use `aetheratlas new NAME --template TEMPLATE` to create a fresh independent workspace. Versioned contracts are under [schemas/](schemas/).
+
+## Authoring and geographic contracts
+
+- The browser studio supports scene splitting at integer frames, atomic paired camera key edits, layer locks (authoring aids, not access control), a timeline ruler, source/GeoJSON import, and SRT captions.
+- Declare partition coverage with the GeoJSON foreign member `"atlas_topology": {"type":"partition","footprint": ...}`, where the footprint is a Polygon or MultiPolygon geometry. The union must match and boundaries must be valid.
+- Optional altitude is ignored with a diagnostic; coordinates remain CRS84 2D. WGS84 polygon area includes holes and rejects pole-touching or ambiguous large polygons. No distance or area is inferred from screen pixels.
+- Explicit `low` rendering profile caps the long/short dimensions at 640/360 without omitting features. Draft and HD are separate profiles.
+- Scene splits preserve frame values by baking keys only where a cut interrupts interpolation. Splitting inside an active historical snapshot fade is rejected, rather than altering the historical state. A maximum of 100,000 project keys applies.
+- Export resume accepts completed chunks and interrupted final publication only after fingerprint, companion hashes and exact video validation.
+
+```bash
+aetheratlas data srt mediterranean captions.srt --source illustration --replace
+aetheratlas video mediterranean --profile low
+```
 
 ## Evidence and contracts
 

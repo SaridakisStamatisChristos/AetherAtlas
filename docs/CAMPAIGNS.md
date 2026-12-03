@@ -1,40 +1,40 @@
-# Campaign gate ledger — integration checkpoint
+# Campaign gate ledger — closure candidate
 
-Statuses refer to actual evidence, not generated file counts. Baseline A0 passed Windows/Ubuntu; scoped Ubuntu 24.04 run 47074689360 is green at 12701de1d0501f91dc0a30a61dbfad1cd9046854. The full integration matrix is required for the new head; no release tag/merge.
+Evidence is revision-specific. The last fully verified integration is [d8ed9b6 / 47081399146](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47081399146): both OSes 58 tests, browser acceptance, build/install, video, and ten-plate cross-platform parity. Later security, geometry and benchmark changes require their own final matrix. No merge or release tag authorized.
 
-| Gate | State | Evidence and remaining conditions |
+| Gate | State | Evidence / condition |
 |---|---|---|
-| A0 | VERIFIED | Exact DocuFrame/cinematic source pins and licenses, source rejection/reuse decisions, Skia wheel and real hole/route probe on both OSes |
-| A1 | PARTIAL | Strict model, CLI, install scripts, typed SDK, generated schemas; final clean installs and static checker pending |
-| A2 | PARTIAL | Pinned data, file/asset hashes, GeoJSON/CSV import, explicit repair, traversal/tamper tests; user-declared topology/altitude diagnostic policy remains incomplete |
-| A3 | PARTIAL | PROJ roundtrip property, geodesic reference, seam holes, adaptive sampling, invalid data tests; fully general shared-edge coverage and polar/very-large measurement limits not closed |
-| A4 | PARTIAL | Shared display list, camera inverse, rotated fit, true stills; final cross-OS parity/visual review pending |
-| A5 | PARTIAL | Graticule, picking, geographic scale bar, label collision diagnostics and source sidecar; extensive label/layout adversarial review incomplete |
-| B1 | PARTIAL | BCE/CE, intervals, unknown gaps, exclusive territory overlap, selected snapshots; independent claim differentiation needs further review |
-| B2 | VERIFIED scoped | Frame-addressed compiler, no fabricated intermediate geometry, ghost nonselectable tests |
-| B3 | PARTIAL | Geodesic/polyline/schematic route reveal and endpoint arrow, distance reference, seam tests; near-antipodal/high-zoom exhaustive validation incomplete |
-| B4 | PARTIAL | Manual/equal classification, null/zero separation, CSV joins, proportional circles, actual swatches; multi-claim/large legend layout incomplete |
-| B5 | PARTIAL | Camera projected centers, exact frame sampling, aspect and rotation fit; full 20 s HD sample and cross-platform evidence pending |
-| C1 | PARTIAL | Five themes and pinned Latin/Greek Noto fonts; cross-platform and contrast tests needed |
-| C2 | PARTIAL | Actual vintage and engraved map renders inspected, stable grain/hatch; formal visual acceptance pending |
-| C3 | PARTIAL | Actual dark and analytical styles, portrait and thematic legends; contrast and full visual gate pending |
-| C4 | PARTIAL | Editorial paper plate, factual event timeline and pullback; advanced animated source-card motion not fully implemented |
-| C5 | PARTIAL | Actual SVG/PNG and transparent overlays, XML tests, independent Chromium/Skia simple geometry parity on Ubuntu; final OS evidence pending |
-| D1 | PARTIAL | Local Host/Origin/token, request caps, revision/atomic backup tests; clean platform install and external-writer race limitation |
-| D2 | PARTIAL | Browser theme and feature pick passed; single-workspace launch via CLI, no UI project switch or lock yet |
-| D3 | PARTIAL | Browser scrub/key edit, undo/redo/reload passed; animated-scene splitting restricted, broader timeline edit tests open |
-| D4 | PARTIAL | Local GeoJSON import, source and point/route UI, direct event and overlay controls; full browser import/source/claim tests open |
-| D5 | PARTIAL | Actual UI export passed, cancellation/recovery tested in core; browser cancel/resume/accessibility on both OSes pending |
-| E1 | PARTIAL | Real HD landscape/portrait 48-frame clips verified, audio/corrupt-chunk/cancel/recovery tests, exact timestamps; 20 s multi-chunk full sample pending |
-| E2 | PARTIAL | Real audio padding, caption and segment hashes, independent reader; cross-platform verification pending |
-| E3 | PARTIAL | All six complete committed examples, actual IOC source references and visibly illustrative fixtures; final clean offline package run pending |
-| E4 | PARTIAL | Scoped browser export and workspace package; clean installed wheel end-to-end and full documentary sample pending |
-| E5 | PARTIAL | Observed Ubuntu benchmark and actual gallery committed; full integration benchmark and docs command replay pending |
-| F1 | PARTIAL | Property/differential and adversarial geometry/temporal tests; missing some prescribed falsification/mutation gates |
-| F2 | PARTIAL | Path/XSS/input/FFmpeg lifecycle and recovery tests; complete fault injection and security review outstanding |
-| F3 | PARTIAL | Actual galleries inspected; independent Chromium parity, further visual/cross-OS contrast review pending |
-| F4 | IN_PROGRESS | Full Ubuntu 24.04 + Windows 2025 matrix configured, wheel/sdist, browser, offline wheelhouse, actual videos; must observe exact-head results |
-| F5 | BLOCKED | No verified v1.0 release until all hard gates close; draft PR only |
+| A0 | VERIFIED | Exact pinned reuse inventory, licensing and two-OS probe |
+| A1 | VERIFIED | CLI, schemas, wheel, offline wheelhouse, clean install, static/type checks |
+| A2 | PARTIAL | Dataset hashes, declared partitions, imports, altitude diagnostics; final altitude test pending |
+| A3 | PARTIAL | Shared boundaries, seam, geodesic area, camera/projection; final overlap and polar clipping tests pending |
+| A4 | VERIFIED | Shared renderer, rotated fit, camera inverse, ten cross-OS plates |
+| A5 | VERIFIED | Actual geographic graticule, duplicate suppression, safe labels, source/scale, browser feature picking |
+| B1 | PARTIAL | Exact historical intervals, distinct claims and unpickable ghosts; latest source-first overlap fixture pending |
+| B2 | VERIFIED | Deterministic frame evaluation and source-aware snapshot transitions |
+| B3 | VERIFIED | Reference geodesics, route reveal, endpoints, near-antipodal diagnostic |
+| B4 | VERIFIED | Fixed quantitative ranges, zero/null distinction, area-proportional symbol legend, joins |
+| B5 | PARTIAL | Exact split and camera keys verified; dedicated ten-second draft proof pending |
+| C1 | VERIFIED | Five validated themes, local Greek/English glyphs, contrast checks |
+| C2 | VERIFIED | Vintage/engraved vector textures and hatching, actual reviewed plates |
+| C3 | VERIFIED | Dark/analytical plates and quantitative symbols |
+| C4 | VERIFIED | Animated editorial source note, factual event plate and portrait layout |
+| C5 | VERIFIED | Real SVG/PNG and transparency; independent Chromium parity |
+| D1 | PARTIAL | Revision/security/browser passed; final injected disk failure and path tests pending |
+| D2 | VERIFIED | Live scene/layer/theme editing, locks, viewport/pick |
+| D3 | VERIFIED | Add/move/delete keys, atomic pairs, animated split, reload, undo/redo; active fade split intentionally rejected |
+| D4 | VERIFIED | Real browser source and dataset import, coordinate pick, SRT, validated inspector |
+| D5 | VERIFIED | Browser export, cancel and resume both OSes |
+| E1 | PARTIAL | Exact HD/portrait/20s proof passed; final interrupted-publication recovery test pending |
+| E2 | VERIFIED | Audio duration, SRT, companion manifest, independent segment consumer |
+| E3 | VERIFIED | Six offline examples and explicit provenance |
+| E4 | VERIFIED | Clean install/export/package and actual 20s 1080p documentary sample |
+| E5 | PARTIAL | Actual 5k-vertex benchmarks; new 100k workload and draft proof pending |
+| F1 | PARTIAL | Geometry and temporal adversaries retained; new shared-edge/multipart/polar fixtures pending |
+| F2 | PARTIAL | Prior security checks passed; latest path/disk/publication fault injection pending |
+| F3 | VERIFIED | Ten actual plates reviewed, cross-platform and Chromium parity green at d8ed9b6 |
+| F4 | IN_PROGRESS | Exact-head final matrix required; earlier fully green matrix not transferred |
+| F5 | BLOCKED | No v1.0 release declaration/tag until latest evidence and residual risks reviewed |
 | G–L | NOT_STARTED | Explicitly deferred |
 
-No claim of all 30 stages VERIFIED. A scoped green run is not an acceptance waiver.
+VERIFIED means observed evidence on the identified baseline, not a transfer of certification to a changed head. Document measured benchmark limits rather than changing thresholds to manufacture acceptance.
