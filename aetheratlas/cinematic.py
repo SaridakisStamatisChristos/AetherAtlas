@@ -53,7 +53,7 @@ class Terrain(StrictModel):
     far:Number=Field(default=10.,ge=0,le=20)
     @model_validator(mode="after")
     def valid(self):
-        if self.epsg==4326 or self.near>=self.far:fail("relief requires projected metre CRS and near < far")
+        if not (self.epsg in (3857,3035,3413,3031) or 32601<=self.epsg<=32660 or 32701<=self.epsg<=32760) or self.near>=self.far:fail("relief requires projected metre CRS and near < far")
         a,b,c,d=self.bounds
         if not a<c or not b<d:fail("invalid relief extent")
         return self
@@ -115,7 +115,7 @@ class Film(StrictModel):
             fail("duplicate cinematic source/chapter/shot")
         if len(shots)>500 or sum(s.frames for s in shots)!=self.settings.frames:fail("chapter shots must partition declared film frames")
         for s in shots:
-            if not set(s.sources)<=ids or any(not set(v.source_ids)<=set(s.sources) for v in [*s.markers,*s.routes]):fail("unresolved shot source")
+            if len(set(s.sources))!=len(s.sources) or not set(s.sources)<=ids or any(not set(v.source_ids)<=set(s.sources) for v in [*s.markers,*s.routes]):fail("unresolved shot source")
             if len({v.id for v in s.markers})!=len(s.markers) or len({v.id for v in s.routes})!=len(s.routes):fail("duplicate shot overlay ID")
             if s.kind in ("globe","archive") and "natural-earth" not in s.sources:fail("globe requires pinned land source attribution")
             if s.kind=="archive" and "illustration" not in s.sources:fail("archive mockup must declare original illustrative source")

@@ -19,9 +19,11 @@ from .video import executable,encoder_version,video_filter,checked_video,locked_
 CHUNK_SECONDS=5
 
 def engine_identity():
+    try:rasterio_version=importlib.metadata.version("rasterio")
+    except importlib.metadata.PackageNotFoundError:rasterio_version=None
     return {"code":{p.name:file_sha(p) for p in sorted(Path(__file__).parent.glob("*.py"))},
             "deps":{m:importlib.metadata.version(m) for m in ("skia-python","pillow","numpy","shapely","pyproj","fonttools")},
-            "runtime":platform.platform(),"python":platform.python_version(),"ffmpeg":encoder_version()}
+            "rasterio":rasterio_version,"runtime":platform.platform(),"python":platform.python_version(),"ffmpeg":encoder_version()}
 
 def shot_identity(cinema,chapter,shot,profile,engine):
     value={"schema_version":1,"film_title":cinema.film.title,"qualification":cinema.film.qualification,
@@ -119,6 +121,21 @@ def contact_sheet(cinema,selected,profile):
         elements.append(text(x+12,y+262,f"{s.id}  /  frames {a}–{b-1}",10,"#b8cbd3"))
     return render_frame(CinemaDisplay(width,height,"Shot contact sheet",(),tuple(elements)))
 
+def concat_list(counts,fps):
+    """Round cumulative boundaries, not independent chunk durations.
+
+    concat demuxer takes integer microseconds. Cumulative rounding keeps
+    every boundary within half a microsecond of its exact rational time.
+    """
+    from fractions import Fraction
+    lines=[];frames=0;prev=0
+    for i,n in enumerate(counts):
+        frames+=n
+        micros=round(Fraction(frames*1_000_000,fps))
+        duration=micros-prev;prev=micros
+        lines.append(f"file 'part-{i:06d}.mp4'\nduration {duration//1000000}.{duration%1000000:06d}\n")
+    return "".join(lines).encode("ascii")
+
 def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resume=False,cache_mib=1024,cancel=None,progress=None):
     cinema=Cinema(workspace);engine=engine_identity();selected=select(cinema,chapter,shot)
     if type(cache_mib) is not int or not 32<=cache_mib<=32768:fail("cinematic cache cap must be 32–32768 MiB")
@@ -139,7 +156,7 @@ def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resum
         if dest.exists():
             if not resume:fail("cinematic output already exists")
             old=read_json(local_path(dest,"manifest.json"))
-            if old.get("request_sha256")!=request:fail("existing output belongs to another request")
+            if old.get("request_sha256")!=request or (old.get("width"),old.get("height"),old.get("fps"),old.get("frames"))!=(w,h,fps,frames):fail("existing output belongs to another request")
             if set(old.get("files",{}))!={"film.mp4","poster.png","contact.png","captions.srt"}:fail("invalid cinematic output inventory")
             for name,digest in old["files"].items():
                 if file_sha(local_path(dest,name))!=digest:fail("cinematic output hash mismatch: "+name)
@@ -149,7 +166,7 @@ def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resum
         if cache_usage(cache)>cap:fail("cinematic cache exceeds configured cap")
         dest.parent.mkdir(parents=True,exist_ok=True)
         stage=Path(tempfile.mkdtemp(prefix=".atlas-cinema-",dir=dest.parent))
-        done=0;chunks=[];records=[];started=time.monotonic()
+        done=0;chunks=[];counts=[];records=[];started=time.monotonic()
         try:
             for (a,b,c,s),key in zip(selected,shot_keys):
                 folder=local_path(cache,key+"/unused",exists=False).parent;folder.mkdir(parents=True,exist_ok=True)
@@ -173,7 +190,7 @@ def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resum
                         rec={"shot_sha256":key,"start":start,"end":end,"sha256":file_sha(target),"static":static}
                         atomic_write(meta,canonical(rec))
                     shot_record["chunks"].append({**rec,"reused":valid})
-                    chunks.append(target);done+=end-start;progress(done,frames)
+                    chunks.append(target);counts.append(end-start);done+=end-start;progress(done,frames)
                 records.append(shot_record)
             # Copy/link verified chunks to safe relative names; concat demuxer
             # never interprets user-provided filenames or network paths.
@@ -183,7 +200,7 @@ def compose(workspace,destination,profile="draft",*,chapter=None,shot=None,resum
                 try:os.link(target,name)
                 except OSError:shutil.copyfile(target,name)
             concat=work/"concat.txt"
-            atomic_write(concat,"".join(f"file 'part-{i:06d}.mp4'\n" for i in range(len(chunks))).encode())
+            atomic_write(concat,concat_list(counts,fps))
             args=[executable("ffmpeg"),"-hide_banner","-loglevel","error","-nostdin","-y","-protocol_whitelist","file,pipe","-f","concat","-safe","1","-i",str(concat)]
             if narration:
                 source=local_path(cinema.root,narration["path"]);raw=source.read_bytes()

@@ -34,3 +34,15 @@ def test_short_movie_resume_selective_and_chapter(tmp_path):
     fourth=compose(root,tmp_path/"fourth","low",resume=True,chapter="earth-chapter")
     assert fourth["frames"]==8 and not fourth["shots"][0]["chunks"][0]["reused"] and fourth["shots"][1]["chunks"][0]["reused"]
     with pytest.raises(AtlasError):compose(root,out,"low",resume=True)
+
+
+def test_concat_cumulative_microseconds():
+    from fractions import Fraction
+    from aetheratlas.cinema_movie import concat_list
+    counts=[1,4,7,5]*100
+    lines=concat_list(counts,24).decode("ascii").splitlines()
+    durations=[Fraction(s.split()[1]) for s in lines if s.startswith("duration ")]
+    total=0;frames=0
+    for d,n in zip(durations,counts):
+        total+=d;frames+=n
+        assert abs(total-Fraction(frames,24))<=Fraction(1,2_000_000)
