@@ -7,7 +7,9 @@ from aetheratlas.project import canonical,file_sha
 from atlas_exchange.adapt import adapt,PINS
 
 def run(args,cwd=None):
-    return subprocess.run(list(map(str,args)),cwd=cwd,check=True,timeout=600,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:return subprocess.run(list(map(str,args)),cwd=cwd,check=True,timeout=600,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as e:
+        print(e.stdout.decode(errors="replace"),flush=True);print(e.stderr.decode(errors="replace"),file=sys.stderr,flush=True);raise
 
 def main():
     c=Path(sys.argv[1]).resolve();out=Path("verification-k").resolve();out.mkdir(exist_ok=True)

@@ -16,7 +16,13 @@ def test_pinned_adapter_documents(tmp_path):
         r=adapt(p,name,out)
         assert r["source_ids"]==m["source_ids"]
         assert load(out/"atlas").manifest==m
+        assert file_sha(out/"atlas/exchange.json")==file_sha(p/"exchange.json")
         for path,digest in r["files"].items():assert file_sha(out/path)==digest
+    motion=json.loads((tmp_path/"aethermotion/media-import.json").read_text(encoding="utf-8"))
+    assert len(motion["licence"].encode("utf-16-le"))//2<=80
+    assert len(motion["source"].encode("utf-16-le"))//2<=300
+    assert len(motion["attribution"].encode("utf-16-le"))//2<=200
+    assert "public domain" in motion["licence"]
     paper=json.loads((tmp_path/"aetherpaper/project.json").read_text(encoding="utf-8"))
     assert paper["scenes"][0]["duration"]==3 and paper["canvas"]["fps"]==24
     doc=json.loads((tmp_path/"docuframe/film.json").read_text(encoding="utf-8"))

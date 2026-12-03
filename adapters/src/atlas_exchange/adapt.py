@@ -75,7 +75,7 @@ def adapt(bundle,target,destination,*,fps=None,caption=None):
     try:
         # Keep the original bundle byte-for-byte, independent of consumer derivatives.
         for name,rec in m["files"].items():copy(b.root/name,stage/"atlas"/name,rec["sha256"])
-        write(stage/"atlas"/"exchange.json",m)
+        copy(b.root/"exchange.json",stage/"atlas"/"exchange.json",digest(b.root/"exchange.json"))
         if target=="aetherpaper":
             copy(b.poster,stage/"figure.png",m["files"][m["poster"]]["sha256"])
             write(stage/"project.json",{"version":"0.1","title":m["title"],"canvas":{"width":m["width"],"height":m["height"],"fps":rate},
@@ -85,8 +85,15 @@ def adapt(bundle,target,destination,*,fps=None,caption=None):
             copy(b.poster,stage/"figure.png",m["files"][m["poster"]]["sha256"])
             # No shell string and no mutation of the engine: a human may
             # explicitly invoke the native importer against their own checkout.
-            rights="; ".join(short_text(s["id"]+": "+s["rights"]) for s in m["sources"])
+            rights="; ".join(sorted(set(short_text(s["rights"]) for s in m["sources"])))
             locator="; ".join(short_text(s["locator"]) for s in m["sources"])
+            # Native provenance uses UTF-16 lengths and excludes invisible controls.
+            # Never truncate or imply a new licence; reference the preserved records.
+            def fits(value,limit):
+                return len(value.encode("utf-16-le"))//2<=limit and not any(ord(c)<32 or 127<=ord(c)<=159 or ord(c) in (0x2028,0x2029,0xfeff) or 0x200b<=ord(c)<=0x200f or 0x202a<=ord(c)<=0x202e or 0x2066<=ord(c)<=0x2069 for c in value)
+            if not fits(rights,80):rights="Multiple declared rights; see ATTRIBUTION.md"
+            if not fits(locator,300):locator="AetherAtlas "+ident+"; complete locators in ATTRIBUTION.md"
+            if not fits(credit,200):credit="AetherAtlas "+ident+"; full credits in ATTRIBUTION.md"
             write(stage/"media-import.json",{"id":ident,"file":"figure.png","licence":rights,"source":locator,"attribution":credit,
                 "composition":{"version":"compose-v2","region":"full","font":"merriweather","theme":"paper-v1","items":[{"id":"atlas-map","type":"image","box":[0,0,1,1],"media":ident,"alt":cap,"fit":"contain"}]}})
             note="Use pinned scripts/media-import.mjs add with the exact fields in media-import.json, then its native verify command. Still media only; no native video timeline import."
