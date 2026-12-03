@@ -48,6 +48,8 @@ def parser():
     cache.add_argument("workspace")
     from .history_cli import configure as configure_history
     configure_history(sub)
+    from .analysis_cli import configure as configure_analysis
+    configure_analysis(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -167,6 +169,9 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="analysis":
+        from .analysis_cli import execute as execute_analysis
+        emit(execute_analysis(args))
     elif cmd=="history":
         from .history_cli import execute as execute_history
         emit(execute_history(args))

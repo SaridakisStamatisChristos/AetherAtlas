@@ -12,3 +12,7 @@ from aetheratlas.gazetteer import Search
 (root/"history-lab-v1.json").write_bytes(canonical(Lab.model_json_schema()))
 (root/"history-query-v1.json").write_bytes(canonical(Query.model_json_schema()))
 (root/"history-search-v1.json").write_bytes(canonical(Search.model_json_schema()))
+
+from aetheratlas.quantitative import Quantitative,Query as AnalysisQuery
+(root/"analysis-lab-v1.json").write_bytes(canonical(Quantitative.model_json_schema()))
+(root/"analysis-query-v1.json").write_bytes(canonical(AnalysisQuery.model_json_schema()))
