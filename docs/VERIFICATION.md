@@ -8,3 +8,5 @@
 
 - A0 repair run 47065786693 passed on both OSes; Ubuntu plate visually inspected.
 - Scoped run 47067225514: 6 tests passed, 7 failed. Root causes: Natural Earth source ring 78 contains a zero-area spike at [-132.710008,54.040009], and Skia encodeToData requires quality argument. Source raw blob preserved. Explicit pinned-source-only GEOS repair with hashes/planar area delta and strict rejection for other imports; stable longitude offset arithmetic; PNG quality argument fixed. Reverification pending.
+
+- Scoped run 47067580992: 12 passed, 1 failed. Pinned land normalization passed; Skia rejected one Mediterranean SVG despite the other examples passing. The temporary Python bytes buffer passed to MemoryStream could be released before SVGDOM parsing; retain bytes for render lifetime and reverify. Exact root cause remains provisional until retest.

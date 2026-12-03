@@ -176,7 +176,9 @@ def render_frame(display,format="png"):
         fail("format must be png or svg")
     import skia
     surface=skia.Surface(display.width,display.height)
-    stream=skia.MemoryStream(display.svg())
+    # Keep the SVG buffer alive for the entire DOM parse/render lifetime.
+    svg=display.svg()
+    stream=skia.MemoryStream(svg)
     dom=skia.SVGDOM.MakeFromStream(stream)
     if dom is None:
         fail("Skia rejected generated SVG display list")
