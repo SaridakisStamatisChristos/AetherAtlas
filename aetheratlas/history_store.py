@@ -155,6 +155,8 @@ def export_pack(workspace,out):
     if output.exists():
         fail("historical pack destination exists")
     content={"lab.json":canonical(lab),"audit.json":canonical(EvidenceGraph(lab).audit())}
+    if any(len(raw)>MAX_JSON for raw in content.values()):
+        fail("historical lab or audit exceeds replay JSON budget")
     records={}
     for path,raw in content.items():
         records[path]={"sha256":sha(raw),"bytes":len(raw)}

@@ -24,3 +24,23 @@ jobs:
       - run: python tools/write_schemas.py
       - name: Emit exact generated H schemas
         run: python tools/emit_history_schemas.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_history_smoke.py
+      - run: python tools/history_evidence.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: campaign-h-scoped-evidence
+          path: |
+            verification-h/history-browser*.png
+            verification-h/history-browser*.txt
+            verification-h/history-browser*.log
+            verification-h/athens-comparison/*.png
+            verification-h/athens-comparison/*.svg
+            verification-h/athens-comparison/*.json
+            verification-h/athens-comparison/*.md
+            verification-h/athens-comparison/view-*/map.*
+            verification-h/athens-1896.history.zip
+            verification-h/history-evidence.json
+            schemas/history-*-v1.json
+          if-no-files-found: warn

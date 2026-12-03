@@ -104,6 +104,25 @@ The projection selector adds Albers and Lambert conformal (allowlisted `lat_0/la
 
 Print plans support A4/A3, portrait/landscape, physical bleed and margins, ordered frame plates, independent inset extents, local geodesic scale, SVG pages and PDF with an index and full source appendix. The PDF uses vector glyph outlines, not searchable fonts. Terrain is a separate georeferenced raster/contour export workflow; contour GeoJSON can be imported into a map. No real terrain is bundled or invented. Explicit 0–2 px LOD is optional; default output remains unsimplified. See [Campaign G ledger](docs/CAMPAIGN-G.md) for precise evidence and limitations.
 
+## Campaign H — historical evidence laboratory
+
+The separate local lab preserves the film's existing astronomical-year timeline. It supports explicit Gregorian/Julian civil dates, uncertain occurrence and span bounds, accent-aware gazetteer candidates, append-only identity confirmations, original local reference scans with rights declarations, affine/projective controls with held-out residuals, digitized polygons and holes, source-linked evidence graphs and side-by-side interpretations.
+
+```bash
+aetheratlas history demo athens-study
+aetheratlas preview athens-study
+# Open History lab in the local browser.
+aetheratlas history query athens-study
+aetheratlas history audit athens-study
+aetheratlas history view athens-study --out athens-evidence
+aetheratlas history pack athens-study --out athens-1896.history.zip
+aetheratlas new replay-study --template archival-dossier
+aetheratlas history replay replay-study athens-1896.history.zip
+aetheratlas history view replay-study --out replay-evidence
+```
+
+For an existing workspace: `aetheratlas history init WORKSPACE` or `aetheratlas history init WORKSPACE --migrate-v1`. See `aetheratlas history --help` and [Campaign H contract](docs/CAMPAIGN-H.md). The demo compares two attributed Athens 1896 participation accounts and preserves equivalent Gregorian/Julian opening dates; neither count is automatically selected as truth. No historical city or stadium polygon is invented. Print/export snapshots show the exact query and full source bibliography. The raw reference images are preserved, and all digitized regions are explicitly approximate. Calendar-free dates cannot be silently converted to day-level evidence.
+
 ## Evidence and contracts
 
 - [Architecture and contracts](docs/ARCHITECTURE.md)
