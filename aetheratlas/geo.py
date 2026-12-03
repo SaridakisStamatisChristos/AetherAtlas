@@ -354,8 +354,12 @@ def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=No
     xmin,xmax=min(x for x,y in pts),max(x for x,y in pts)
     ymin,ymax=min(y for x,y in pts),max(y for x,y in pts)
     left,right=width*.05,width*.95
-    top,bottom=height*.19,height*.83
-    scale=min((right-left)/(xmax-xmin),(bottom-top)/(ymax-ymin))*zoom
+    top,bottom=(height*.19,height*.70) if height>width else (height*.19,height*.83)
+    angle=math.radians(rotation)
+    spanx,spany=xmax-xmin,ymax-ymin
+    rx=abs(math.cos(angle))*spanx+abs(math.sin(angle))*spany
+    ry=abs(math.sin(angle))*spanx+abs(math.cos(angle))*spany
+    scale=min((right-left)/rx,(bottom-top)/ry)*zoom
     cx,cy=(xmin+xmax)/2,(ymin+ymax)/2
     if center_lon is not None or center_lat is not None:
         cx,cy=project_xy(center_lon if center_lon is not None else (w+e)/2,
@@ -365,16 +369,16 @@ def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=No
     return Camera(cx,cy,scale,rotation,width,height,top,bottom,left,right)
 
 
-def route_progress(points,u,mode="geodesic"):
+def route_progress(points,u,mode="geodesic",max_step_m=100000.0):
     """Length-based reveal; canonical longitudes; no invented historical route."""
-    if not 0<=u<=1:
-        fail("route progress outside range")
+    if not 0<=u<=1 or not 1<=max_step_m<=100000:
+        fail("route progress or sampling step outside range")
     segs=[]
     total=0.
     for a,b in zip(points,points[1:]):
         lon,lat=a
         dx=(b[0]-lon+180)%360-180
-        if abs(abs(dx)-180)<1e-7 and abs(lat+b[1])<1e-7:
+        if abs(abs(dx)-180)<.05 and abs(lat+b[1])<.05:
             fail("antipodal route requires intermediate waypoint")
         az,_,length=GEOD.inv(*a,*b)
         if length<1e-8:
@@ -389,7 +393,9 @@ def route_progress(points,u,mode="geodesic"):
         distance=min(remaining,length)
         if distance<=0:
             break
-        count=max(1,math.ceil(distance/100000))
+        count=max(1,math.ceil(distance/max_step_m))
+        if len(out)+count>MAX_VERTICES:
+            fail("route densification exceeds vertex cap")
         for i in range(1,count+1):
             d=distance*i/count
             if mode=="geodesic":

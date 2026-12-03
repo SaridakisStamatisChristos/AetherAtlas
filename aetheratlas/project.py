@@ -299,6 +299,8 @@ class Layer(StrictModel):
             if self.classification == "manual" and (len(self.bins) < 2 or any(a >= b for a,b in zip(self.bins,self.bins[1:]))):
                 fail("manual bins must increase strictly")
             no_overlap(self.values, lambda v: v.feature_id)
+            if self.classification=="manual" and any(v.value is not None and not self.bins[0]<=v.value<=self.bins[-1] for v in self.values):
+                fail("choropleth value outside fixed manual bins")
         if self.type == "symbols":
             if not self.unit or self.max_value is None:
                 fail("symbols require units and a fixed positive maximum")
@@ -477,10 +479,13 @@ def load_project(path: str | Path) -> tuple[Path, Project]:
 
 
 def validate_data_files(root: Path,project: Project):
+    total=0
     for dataset in project.datasets:
-        file = local_path(root, dataset.path)
-        if file.stat().st_size > MAX_DATA or file_sha(file) != dataset.sha256:
-            fail(f"dataset size or checksum mismatch: {dataset.id}")
+        file=local_path(root,dataset.path)
+        size=file.stat().st_size
+        total+=size
+        if size>MAX_DATA or total>MAX_DATA or file_sha(file)!=dataset.sha256:
+            fail(f"dataset/project byte cap or checksum mismatch: {dataset.id}")
     if project.narration:
         audio=local_path(root,project.narration)
         if audio.suffix.lower() not in (".wav",".mp3"):

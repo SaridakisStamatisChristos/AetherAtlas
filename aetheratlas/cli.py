@@ -15,7 +15,7 @@ from .demo import EXAMPLES,create_example
 from .project import AtlasError, atomic_write, canonical, check_assets, fail
 from .render import render_frame
 from .scene import Atlas
-from .video import Cancelled,MissingTool,encoder_version,render_video
+from .video import Cancelled,MissingTool,encoder_version,render_video,purge_cache
 from .workspace import Workspace,package_workspace
 
 
@@ -33,6 +33,9 @@ def parser():
     new.add_argument("--template",choices=EXAMPLES,default="mediterranean-passages")
     ex=sub.add_parser("examples")
     ex.add_argument("action",choices=["list"])
+    cache=sub.add_parser("cache",help="explicit generated video cache maintenance")
+    cache.add_argument("action",choices=["purge"])
+    cache.add_argument("workspace")
     data=sub.add_parser("data")
     ds=data.add_subparsers(dest="data_command",required=True)
     li=ds.add_parser("list")
@@ -70,6 +73,7 @@ def parser():
         if name=="video":
             a.add_argument("--profile",choices=["native","draft","hd"],default="draft")
             a.add_argument("--workers",type=int,default=1)
+            a.add_argument("--cache-mib",type=int,default=512)
             a.add_argument("--resume",action="store_true")
             a.add_argument("--overwrite",action="store_true")
         if name=="package":
@@ -92,6 +96,8 @@ def execute(args):
         print(create_example(args.workspace,args.template))
     elif cmd=="examples":
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
+    elif cmd=="cache":
+        emit({"purged_bytes":purge_cache(args.workspace)})
     elif cmd=="data":
         if args.data_command=="list":
             if args.workspace:
@@ -115,7 +121,12 @@ def execute(args):
         a=Atlas(args.workspace)
         evidence=[]
         for scene in a.project.scenes:
-            for frame in sorted({scene.start_frame,scene.end_frame-1}):
+            frames={scene.start_frame,scene.end_frame-1}
+            if args.strict:
+                for track in scene.tracks:
+                    frames.update(k.frame for k in track.keys)
+                    frames.update((x.frame+y.frame)//2 for x,y in zip(track.keys,track.keys[1:]))
+            for frame in sorted(frames):
                 s=a.compile(frame,"draft")
                 evidence.append(s.metadata)
         emit({"valid":True,"project_sha256":a.project_hash,"geometry_repairs":a.repairs,"frames_checked":evidence})
@@ -132,8 +143,8 @@ def execute(args):
     elif cmd=="video":
         def report(done,total):
             if done==total or done%24==0:
-                print(f"{done}/{total} frames submitted",file=sys.stderr,flush=True)
-        out,manifest=render_video(args.workspace,args.profile,workers=args.workers,resume=args.resume,overwrite=args.overwrite,progress=report)
+                print(f"{done}/{total} frames verified in completed chunks",file=sys.stderr,flush=True)
+        out,manifest=render_video(args.workspace,args.profile,workers=args.workers,resume=args.resume,overwrite=args.overwrite,progress=report,cache_mib=args.cache_mib)
         emit({"output":str(out),"segment":manifest})
     elif cmd=="package":
         print(package_workspace(args.workspace,args.out))

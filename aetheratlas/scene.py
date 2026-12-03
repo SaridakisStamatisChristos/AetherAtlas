@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from collections import OrderedDict
 from threading import RLock
 
+from shapely import get_num_coordinates
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .geo import Camera, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
+from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
 from .history import active, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
-from .project import check_assets, fail, load_project, sha, canonical, validate_data_files, Project
+from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
 
 QUALIFIED={"approximate","disputed","illustrative","unknown"}
@@ -91,11 +92,19 @@ class Atlas:
         with self._cache_lock:
             if key in self._projection_cache:
                 self._projection_cache.move_to_end(key)
-                return self._projection_cache[key]
-            result=tuple((f.id,f.label,tuple(project_geometry(f.geometry,kind,meridian,tolerance))) for f in self.data[dataset].values())
-            self._projection_cache[key]=result
-            while len(self._projection_cache)>4:
+                return self._projection_cache[key][0]
+            result=[]
+            weight=0
+            for f in self.data[dataset].values():
+                geoms=tuple(project_geometry(f.geometry,kind,meridian,tolerance))
+                weight+=sum(int(get_num_coordinates(g)) for g in geoms)
+                if weight>MAX_VERTICES:
+                    fail("projected dataset exceeds the bounded vertex budget")
+                result.append((f.id,f.label,geoms))
+            result=tuple(result)
+            while self._projection_cache and (len(self._projection_cache)>=4 or weight+sum(x[1] for x in self._projection_cache.values())>MAX_VERTICES):
                 self._projection_cache.popitem(last=False)
+            self._projection_cache[key]=(result,weight)
             return result
 
     def compile(self,frame,profile="native"):
@@ -120,6 +129,9 @@ class Atlas:
         k=min(width,height)/540
         x0,y0,x1,y1=camera.left,camera.top,camera.right,camera.bottom
         clip=box(x0,y0,x1,y1)
+        corners=[camera.inverse(x,y) for x,y in ((x0,y0),(x1,y0),(x1,y1),(x0,y1))]
+        xmin,xmax=min(x for x,y in corners),max(x for x,y in corners)
+        ymin,ymax=min(y for x,y in corners),max(y for x,y in corners)
         definitions=[f'<clipPath id="plate-clip">{rect(x0,y0,x1-x0,y1-y0,"white")}</clipPath>']
         surface=[rect(0,0,width,height,theme.paper),*texture(theme,width,height,settings.seed)]
         if theme.plate=="card":
@@ -157,6 +169,9 @@ class Atlas:
 
         def draw_geom(g,fill,stroke,layerid,featureid,label="",hatched=False,priority=0,alpha=1.0,selectable=True):
             group_start=len(plate)
+            a,b,c,d=g.bounds
+            if c<xmin or a>xmax or d<ymin or b>ymax:
+                return
             q=camera.geometry(g).intersection(clip)
             if q.is_empty:
                 return
@@ -231,8 +246,9 @@ class Atlas:
                             draw_geom(g,theme.palette[1],theme.accent,layer.id,ghost.version_id,"",
                                       ghost.status in QUALIFIED or layer.type=="claim",3,
                                       alpha=1-transition["progress"],selectable=False)
-                if not versions:
-                    warnings.append(f"{layer.id}: no known snapshot at {year_text(year)}")
+                missing=sorted({v.entity_id for v in layer.versions}-{v.entity_id for v in versions})
+                if missing:
+                    warnings.append(f"{layer.id}: no known snapshot for {', '.join(missing)} at {year_text(year)}")
                     statuses.add("unknown")
                 for version in versions:
                     statuses.add(version.status)
@@ -247,12 +263,14 @@ class Atlas:
                                   version.status in QUALIFIED or layer.type=="claim",3,alpha=alpha,selectable=alpha>0)
             elif layer.type=="route":
                 statuses.add(layer.status)
-                route,dist=route_progress(layer.route,tracks.get(layer.id+".progress",layer.progress),layer.mode)
+                step=min(100000.,max(1.,math.sqrt(8*6371000*tolerance)))
+                route,dist=route_progress(layer.route,tracks.get(layer.id+".progress",layer.progress),layer.mode,step)
                 legends.append(f"{layer.label or layer.id} • {layer.mode} • {layer.status} • {dist/1000:,.0f} km waypoint distance")
                 if len(route)>1:
                     # Reuse the CRS84 short-edge unwrap; split at seam before projection.
                     from .geo import geometry
                     g=geometry({"type":"LineString","coordinates":[list(x) for x in route]})
+                    visible_routes=[]
                     for pp in project_geometry(g,kind,meridian,tolerance):
                         q=camera.geometry(pp).intersection(clip)
                         for piece in parts(q):
@@ -262,14 +280,22 @@ class Atlas:
                             plate.append(path(d,stroke=theme.paper,sw=4.8*k,opacity=".75"))
                             plate.append(path(d,stroke=theme.accent,sw=2.3*k,
                                               **({"stroke_dasharray":f"{5*k} {3*k}"} if layer.mode=="schematic" else {})))
+                            visible_routes.append(piece)
+                            picks.append(Pick(layer.id,layer.id,piece))
+                    endpoint=list(project_geometry(Point(route[-1]),kind,meridian,tolerance))
+                    if endpoint:
+                        ex,ey=camera.forward(endpoint[0].x,endpoint[0].y)
+                        for piece in visible_routes:
                             coords=list(piece.coords)
                             a,b=coords[-2],coords[-1]
+                            if math.hypot(b[0]-ex,b[1]-ey)>0.1:
+                                continue
                             angle=math.atan2(b[1]-a[1],b[0]-a[0])
                             v=8*k
                             arrow=[b,(b[0]-v*math.cos(angle-.45),b[1]-v*math.sin(angle-.45)),
                                    (b[0]-v*math.cos(angle+.45),b[1]-v*math.sin(angle+.45))]
                             plate.append(path(coords_path(arrow,True),fill=theme.accent))
-                            picks.append(Pick(layer.id,layer.id,piece))
+                            break
             elif layer.type in ("points","symbols"):
                 statuses.add(layer.status)
                 if layer.type=="symbols":
@@ -305,6 +331,24 @@ class Atlas:
         # Deterministic collision placement with viewport safety and diagnostics.
         occupied=[]
         hidden=[]
+        cartography=[]
+        # Ground distance at the chosen location, not visual-pixel distance.
+        try:
+            bx,by=x0+13*k,y1-15*k
+            length=100*k
+            a=inverse_xy(*camera.inverse(bx,by),kind,meridian)
+            b=inverse_xy(*camera.inverse(bx+length,by),kind,meridian)
+            _,_,dist=GEOD.inv(*a,*b)
+            if math.isfinite(dist) and dist>0:
+                value=f"≈ {dist/1000:,.0f} km" if dist>=1000 else f"≈ {dist:,.0f} m"
+                occupied.append((bx-5*k,by-17*k,bx+length+5*k,by+9*k))
+                cartography.extend([rect(bx-5*k,by-17*k,length+10*k,26*k,theme.paper,opacity=".88"),
+                                    line(bx,by,bx+length,by,theme.ink,1.3*k),
+                                    line(bx,by-3*k,bx,by+3*k,theme.ink,1*k),
+                                    line(bx+length,by-3*k,bx+length,by+3*k,theme.ink,1*k),
+                                    text(bx+length/2,by-5*k,value,8*k,theme.ink,anchor="middle")])
+        except (ValueError,RuntimeError):
+            pass
         for priority,fid,x,y,label in sorted(label_candidates,key=lambda a:(-a[0],a[1],a[2],a[3])):
             size=11*k
             if not font_supported(label,theme.font):
@@ -325,10 +369,23 @@ class Atlas:
             if not placed:
                 hidden.append(fid)
 
+        plate.extend(cartography)
         surface.append('<g clip-path="url(#plate-clip)">'+"".join(plate)+"</g>")
         surface.append(rect(x0,y0,x1-x0,y1-y0,"none",theme.coast,.9*k))
         if theme.plate=="double":
             surface.append(rect(x0-3*k,y0-3*k,x1-x0+6*k,y1-y0+6*k,"none",theme.coast,.4*k))
+        if height>width:
+            py=height*.735
+            surface.append(line(x0,py,x1,py,theme.coast,.7*k))
+            surface.append(text(x0,py+20*k,"FIELD NOTES / "+scene.id.upper(),10*k,theme.accent))
+            entries=[(l.label or l.id,l.type,l.status) for l in scene.layers if l.visible and l.type!="geometry"][:3]
+            for i,(name,typ,status) in enumerate(entries):
+                yy=py+(42+25*i)*k
+                surface.append(circle(x0+5*k,yy-3*k,3*k,theme.accent))
+                name,ns=fit_text(name,12*k,(x1-x0)*.62,theme.font,8*k)
+                surface.append(text(x0+15*k,yy,name,ns,theme.ink,theme.font))
+                tag,ts=fit_text(typ.upper()+" · "+status.upper(),8*k,(x1-x0)*.32,"sans",6*k)
+                surface.append(text(x1,yy,tag,ts,theme.muted,anchor="end"))
         # Deliberate editorial hierarchy independent of map coordinates.
         title=next((o.text for o in scene.overlays if o.type=="title" and o.start_frame<=frame<o.end_frame),p.title)
         for overlay in scene.overlays:
@@ -393,6 +450,7 @@ class Atlas:
                   "source_ids":sorted(source_ids),"sources":[self.sources[s].model_dump(mode="json") for s in sorted(source_ids)],
                   "statuses":sorted(statuses),"selected_versions":selected_versions,"transition_artwork":transition,
                   "active_events":active_events,"classification_legend":swatches,
+                  "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,

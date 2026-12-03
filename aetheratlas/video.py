@@ -18,6 +18,7 @@ from .render import render_frame
 from .scene import Atlas
 
 CHUNK_SECONDS=5
+DEFAULT_CACHE_MIB=512
 
 
 class MissingTool(AtlasError):
@@ -54,7 +55,7 @@ def encoder_version():
 
 
 def probe(path):
-    raw=command([executable("ffprobe"),"-v","error","-count_frames","-show_streams","-show_format","-of","json",str(path)],timeout=120)
+    raw=command([executable("ffprobe"),"-v","error","-protocol_whitelist","file,pipe","-f","mov","-count_frames","-show_streams","-show_format","-of","json",str(path)],timeout=120)
     return json.loads(raw)
 
 
@@ -67,6 +68,8 @@ def checked_video(path,width,height,fps,frames):
     actual=(v.get("width"),v.get("height"),Fraction(v.get("r_frame_rate","0/1")),int(v.get("nb_read_frames","-1")))
     if actual!=(width,height,Fraction(fps),frames):
         fail(f"video frame/dimension/rate mismatch: {actual!r}")
+    if Fraction(v.get("avg_frame_rate","0/1"))!=Fraction(fps):
+        fail("video average frame rate mismatch")
     if v.get("codec_name")!="h264" or v.get("pix_fmt")!="yuv420p":
         fail("video codec/pixel format mismatch")
     if v.get("color_space")!="bt709" or v.get("color_primaries")!="bt709" or v.get("color_transfer")!="bt709":
@@ -232,9 +235,36 @@ def run_cancelable(args,cancel,cwd,log):
             cancel.detach()
 
 
-def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=False,cancel=None,progress=None):
+def cache_usage(root):
+    total=0
+    if root.exists():
+        for directory,dirs,files in os.walk(root,followlinks=False):
+            for name in dirs+files:
+                path=Path(directory)/name
+                if path.is_symlink():
+                    fail("symlink in generated video cache")
+            for name in files:
+                total+=(Path(directory)/name).stat().st_size
+    return total
+
+
+def purge_cache(workspace):
+    root=Path(workspace).resolve()
+    if root.is_file():
+        root=root.parent
+    cache=local_path(root,"cache/video",exists=False)
+    with locked_job(local_path(root,"cache/video.lock",exists=False)):
+        size=cache_usage(cache)
+        if cache.exists():
+            shutil.rmtree(cache)
+    return size
+
+
+def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=False,cancel=None,progress=None,cache_mib=DEFAULT_CACHE_MIB):
     if workers!=1:
         fail("this release lane supports one bounded CPU worker")
+    if type(cache_mib) is not int or not 32<=cache_mib<=32768:
+        fail("cache cap must be an integer from 32 to 32768 MiB")
     atlas=workspace if isinstance(workspace,Atlas) else Atlas(workspace)
     cancel=cancel or Cancellation()
     progress=progress or (lambda done,total: None)
@@ -248,11 +278,15 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
     key,parameters=fingerprint(atlas,profile,version,[width,height])
     exports=local_path(atlas.root,"exports",exists=False)
     exports.mkdir(exist_ok=True)
+    cache_root=local_path(atlas.root,"cache/video",exists=False)
     work=local_path(atlas.root,"cache/video/"+key,exists=False)
     work.mkdir(parents=True,exist_ok=True)
+    cap=cache_mib*1024*1024
     output=local_path(atlas.root,f"exports/{p.id}-{profile}.mp4",exists=False)
     manifest=output.with_suffix(".segment.json")
     with locked_job(local_path(atlas.root,"cache/video.lock",exists=False)):
+        if cache_usage(cache_root)>cap:
+            fail("video cache exceeds configured cap; use cache purge or increase --cache-mib")
         if output.exists() and not overwrite:
             if resume and manifest.exists():
                 existing=read_json(manifest)
@@ -290,6 +324,9 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
                     args=encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,lambda done:progress(done,n))
                 finally:
                     target.with_suffix(".part.mp4").unlink(missing_ok=True)
+                if cache_usage(cache_root)>cap:
+                    target.unlink(missing_ok=True)
+                    fail("video cache cap exceeded; prior verified chunks preserved")
                 commands.append(args)
                 atomic_write(meta,canonical({"fingerprint":key,"start":start,"end":end,"sha256":file_sha(target),"command":args}))
             else:
@@ -298,9 +335,9 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
             chunk_paths.append(target)
         concat=work/"concat.txt"
         atomic_write(concat,"".join("file '"+x.name+"'\n" for x in chunk_paths).encode())
-        part=work/"joined.part.mp4"
+        part=local_path(atlas.root,"exports/.joined-"+key+".part.mp4",exists=False)
         part.unlink(missing_ok=True)
-        args=[executable("ffmpeg"),"-hide_banner","-loglevel","error","-nostdin","-y","-f","concat","-safe","1","-i",str(concat)]
+        args=[executable("ffmpeg"),"-hide_banner","-loglevel","error","-nostdin","-y","-protocol_whitelist","file,pipe","-f","concat","-safe","1","-i",str(concat)]
         if p.narration:
             audio=local_path(atlas.root,p.narration)
             # Lock the exact bytes into this render job, force a non-playlist demuxer,
@@ -309,6 +346,8 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
             if len(audio_data)>256*1024*1024 or sha(audio_data)!=parameters["narration"]:
                 fail("narration changed after job started or exceeds byte cap")
             locked_audio=work/("narration"+audio.suffix.lower())
+            if cache_usage(cache_root)+len(audio_data)>cap and not locked_audio.exists():
+                fail("narration snapshot exceeds remaining cache budget")
             atomic_write(locked_audio,audio_data)
             args += ["-protocol_whitelist","file,pipe","-f","wav" if audio.suffix.lower()==".wav" else "mp3",
                      "-i",str(locked_audio),"-map","0:v:0","-map","1:a:0","-af","apad","-t",f"{n/fps:.9f}","-c:a","aac","-ar","48000"]
@@ -326,8 +365,10 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
             cancel.check()
             poster=output.with_suffix(".png")
             caption_path=output.with_suffix(".srt")
-            atomic_write(poster,render_frame(frame.display),overwrite=overwrite or poster.exists())
-            atomic_write(caption_path,captions(p),overwrite=overwrite or caption_path.exists())
+            if not overwrite and not resume and any(path.exists() for path in (poster,caption_path,manifest)):
+                fail("export companion already exists; use --resume or --overwrite")
+            atomic_write(poster,render_frame(frame.display),overwrite=overwrite or resume)
+            atomic_write(caption_path,captions(p),overwrite=overwrite or resume)
             source_ids=sorted({s.id for s in p.sources})
             result={"schema_version":1,"segment_id":p.id+"-"+profile,"mp4":output.name,"mp4_sha256":file_sha(part),
                     "width":width,"height":height,"fps":{"numerator":fps,"denominator":1},"frames":n,

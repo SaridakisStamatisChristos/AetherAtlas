@@ -7,6 +7,8 @@ import json
 import math
 import os
 import threading
+import tempfile
+import hashlib
 import zipfile
 from pathlib import Path
 
@@ -133,25 +135,37 @@ def package_workspace(root,out):
     output=Path(out).resolve()
     if output.exists():
         fail("package output exists")
-    entries={"project.json":canonical(atlas.project)}
-    for d in atlas.project.datasets:
-        p=local_path(atlas.root,d.path)
-        data=p.read_bytes()
-        if sha(data)!=d.sha256:
-            fail("dataset changed while packaging")
-        entries[d.path]=data
+    files={d.path:d.sha256 for d in atlas.project.datasets}
     if atlas.project.narration:
-        p=local_path(atlas.root,atlas.project.narration)
-        if p.stat().st_size>MAX_DATA:
-            fail("narration exceeds package cap")
-        entries[atlas.project.narration]=p.read_bytes()
+        files[atlas.project.narration]=file_sha(local_path(atlas.root,atlas.project.narration))
     if (atlas.root/"README.md").is_file():
-        entries["README.md"]=local_path(atlas.root,"README.md").read_bytes()
-    memory=io.BytesIO()
-    with zipfile.ZipFile(memory,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-        for name,data in sorted(entries.items()):
-            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
-            info.compress_type=zipfile.ZIP_DEFLATED
-            z.writestr(info,data)
-    atomic_write(output,memory.getvalue(),overwrite=False)
+        files["README.md"]=file_sha(local_path(atlas.root,"README.md"))
+    output.parent.mkdir(parents=True,exist_ok=True)
+    fd,temp=tempfile.mkstemp(prefix=".atlas-package-",dir=output.parent)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(temp,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+            def info(name):
+                i=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+                i.compress_type=zipfile.ZIP_DEFLATED
+                return i
+            z.writestr(info("project.json"),canonical(atlas.project))
+            for name,digest in sorted(files.items()):
+                path=local_path(atlas.root,name)
+                if path.stat().st_size>MAX_DATA:
+                    fail("package input exceeds byte cap")
+                h=hashlib.sha256()
+                count=0
+                with path.open("rb") as src,z.open(info(name),"w") as dest:
+                    for data in iter(lambda:src.read(1024*1024),b""):
+                        count+=len(data)
+                        if count>MAX_DATA:
+                            fail("package input grew beyond byte cap")
+                        h.update(data)
+                        dest.write(data)
+                if h.hexdigest()!=digest:
+                    fail("workspace data changed while packaging")
+        os.link(temp,output)
+    finally:
+        Path(temp).unlink(missing_ok=True)
     return output

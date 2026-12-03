@@ -122,7 +122,8 @@ def create_example(root,template="mediterranean-passages",*,seconds=None):
         else:
             layers.append({"id":"seam-test","type":"geometry","dataset":"fixture","role":"illustrative","source_ids":["illustration"]})
     if template not in ("world-seam-and-holes","data-atlas"):
-        tracks.append({"target":"camera.zoom","keys":[{"frame":0,"value":1.0},{"frame":frames-1,"value":1.18,"easing":"smoothstep"}]})
+        first,last=(1.18,1.0) if template=="archival-dossier" else (1.0,1.18)
+        tracks.append({"target":"camera.zoom","keys":[{"frame":0,"value":first},{"frame":frames-1,"value":last,"easing":"smoothstep"}]})
     scene={"id":"opening","start_frame":0,"end_frame":frames,"map":map_spec,"layers":layers,"tracks":tracks,"overlays":overlays,
            "events":events,"snapshot_fade_frames":snapshot_fade_frames}
     project=Project.model_validate({"id":template,"title":title,"settings":settings,"sources":[NE,PLACES,DEMO]+extra_sources,"datasets":datasets,"scenes":[scene]})
