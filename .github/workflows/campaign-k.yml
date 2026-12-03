@@ -21,3 +21,5 @@ jobs:
       - run: python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]' -e ./adapters
       - run: python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools adapters
       - run: python -m pytest -q tests/test_k_*.py tests/test_core.py
+      - run: python tools/write_schemas.py
+      - run: python tools/emit_k_schemas.py

@@ -54,6 +54,8 @@ def parser():
     configure_cinema(sub)
     from .exchange_cli import configure as configure_exchange
     configure_exchange(sub)
+    from .script_plan import configure as configure_script
+    configure_script(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -173,6 +175,9 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="script":
+        from .script_plan import execute as execute_script
+        emit(execute_script(args))
     elif cmd=="exchange":
         from .exchange_cli import execute as execute_exchange
         emit(execute_exchange(args))

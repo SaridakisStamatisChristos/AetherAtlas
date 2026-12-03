@@ -19,3 +19,6 @@ from aetheratlas.quantitative import Quantitative,Query as AnalysisQuery
 
 from aetheratlas.cinematic import Film
 (root/"cinema-film-v1.json").write_bytes(canonical(Film.model_json_schema()))
+
+from aetheratlas.script_plan import Script
+(root/"documentary-script-v1.json").write_bytes(canonical(Script.model_json_schema()))
