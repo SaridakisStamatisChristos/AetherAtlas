@@ -58,6 +58,8 @@ def parser():
     configure_script(sub)
     from .local_narration import configure as configure_narration
     configure_narration(sub)
+    from .extensions import configure as configure_extensions
+    configure_extensions(sub)
     printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
     printing.add_argument("workspace")
     printing.add_argument("--out",type=Path,required=True)
@@ -195,6 +197,9 @@ def execute(args):
     elif cmd=="history":
         from .history_cli import execute as execute_history
         emit(execute_history(args))
+    elif cmd=="extension":
+        from .extensions import execute as execute_extension
+        emit(execute_extension(args))
     elif cmd=="print":
         from .print_atlas import export,PrintPlan
         from .project import read_json
