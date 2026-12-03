@@ -70,3 +70,55 @@ def test_cache_budget_rejects_bad_override(tmp_path):
     a,_=w.save(doc,rev)
     with pytest.raises(AtlasError,match="cache cap"):
         render_video(a,"native",cache_mib=1)
+
+
+def test_publication_interruption_and_verified_resume(tmp_path,monkeypatch):
+    from aetheratlas import video
+    from aetheratlas.segment import read_segment
+    w,doc,rev=tiny(tmp_path/"publish")
+    a,_=w.save(doc,rev)
+    real=video.atomic_write
+    def interrupt(path,data,**kwargs):
+        if path.name.endswith(".segment.json"):
+            raise OSError("injected final manifest interruption")
+        return real(path,data,**kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(video,"atomic_write",interrupt)
+        with pytest.raises(OSError,match="injected"):
+            render_video(a,"native")
+    out=next((w.root/"exports").glob("*.mp4"))
+    assert not out.with_suffix(".segment.json").exists()
+    assert list((w.root/"cache/video").rglob("publication.json"))
+    original=video.file_sha(out)
+    recovered,rec=render_video(a,"native",resume=True)
+    assert recovered==out and video.file_sha(out)==original
+    assert read_segment(out.with_suffix(".segment.json")).frames==8
+    assert not list((w.root/"cache/video").rglob("publication.json"))
+    with pytest.raises(AtlasError,match="frame/dimension/rate"):
+        checked_video(out,640,360,24,7)
+
+
+@pytest.mark.parametrize("relative",["data/CON.geojson","NUL","data/a. ","a?b","COM9.txt","a/../b","x\\y"])
+def test_portable_path_rejection(tmp_path,relative):
+    from aetheratlas.project import local_path
+    with pytest.raises(AtlasError,match="unsafe"):
+        local_path(tmp_path,relative,exists=False)
+
+
+def test_atomic_disk_failure_preserves_previous_project(tmp_path,monkeypatch):
+    from aetheratlas import project
+    w,doc,rev=tiny(tmp_path/"disk")
+    path=w.root/"project.json"
+    old=path.read_bytes()
+    replace=project.os.replace
+    def fault(src,dst):
+        if str(dst)==str(path):
+            raise OSError("injected disk failure")
+        return replace(src,dst)
+    with monkeypatch.context() as m:
+        m.setattr(project.os,"replace",fault)
+        with pytest.raises(OSError,match="injected"):
+            w.save(doc,rev)
+    assert path.read_bytes()==old
+    assert not list(w.root.glob(".atlas-*"))
+    assert Workspace(w.root).snapshot()[1]==rev

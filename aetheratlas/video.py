@@ -227,7 +227,6 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
     cancel.check()
     checked_video(part,width,height,fps,end-start)
     os.replace(part,target)
-    progress(end)
     return args
 
 
@@ -300,16 +299,34 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
     cap=cache_mib*1024*1024
     output=local_path(atlas.root,f"exports/{p.id}-{profile}.mp4",exists=False)
     manifest=output.with_suffix(".segment.json")
+    pending=work/"publication.json"
     with locked_job(local_path(atlas.root,"cache/video.lock",exists=False)):
         if cache_usage(cache_root)>cap:
             fail("video cache exceeds configured cap; use cache purge or increase --cache-mib")
         if output.exists() and not overwrite:
-            if resume and manifest.exists():
-                existing=read_json(manifest)
-                if (existing.get("fingerprint")==key and existing.get("mp4_sha256")==file_sha(output)
-                    and all(output.with_suffix(ext).is_file() and existing.get(field)==file_sha(output.with_suffix(ext))
-                            for ext,field in ((".png","poster_sha256"),(".srt","captions_sha256")))):
-                    checked_video(output,width,height,fps,n)
+            if resume:
+                from .segment import Segment
+                # Recover only a fully verified publication belonging to this exact fingerprint.
+                for candidate in (manifest,pending):
+                    if not candidate.is_file():
+                        continue
+                    try:
+                        existing=read_json(candidate)
+                        Segment.model_validate(existing)
+                        valid=(existing.get("fingerprint")==key and existing.get("mp4")==output.name
+                               and existing.get("poster")==output.with_suffix(".png").name
+                               and existing.get("captions")==output.with_suffix(".srt").name
+                               and existing.get("mp4_sha256")==file_sha(output)
+                               and all(output.with_suffix(ext).is_file() and existing.get(field)==file_sha(output.with_suffix(ext))
+                                       for ext,field in ((".png","poster_sha256"),(".srt","captions_sha256"))))
+                        if not valid:
+                            continue
+                        checked_video(output,width,height,fps,n)
+                    except (AtlasError,OSError,ValueError,KeyError):
+                        continue
+                    if candidate==pending:
+                        atomic_write(manifest,canonical(existing))
+                    pending.unlink(missing_ok=True)
                     progress(n,n)
                     return output,existing
             fail("output exists; use --overwrite or resume an identical verified export")
@@ -345,6 +362,7 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
                     fail("video cache cap exceeded; prior verified chunks preserved")
                 commands.append(args)
                 atomic_write(meta,canonical({"fingerprint":key,"start":start,"end":end,"sha256":file_sha(target),"command":args}))
+                progress(end,n)
             else:
                 commands.append(rec["command"])
                 progress(end,n)
@@ -394,12 +412,14 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
                     "poster":poster.name,"poster_sha256":file_sha(poster),"source_ids":source_ids,
                     "sources":[s.model_dump(mode="json") for s in p.sources],"fingerprint":key,"parameters":parameters,
                     "geometry_repairs":atlas.repairs,"commands":commands+[args],"elapsed_seconds":time.monotonic()-started}
+            atomic_write(pending,canonical(result))
             if overwrite:
                 os.replace(part,output)
             else:
                 os.link(part,output)
                 part.unlink()
             atomic_write(manifest,canonical(result))
+            pending.unlink(missing_ok=True)
             return output,result
         finally:
             part.unlink(missing_ok=True)

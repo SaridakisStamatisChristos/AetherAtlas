@@ -86,6 +86,11 @@ def local_path(root: Path, relative: str, *, exists: bool = True) -> Path:
     parts = relative.split("/")
     if any(p in ("", ".", "..") for p in parts):
         fail(f"unsafe relative path: {relative!r}")
+    # Use the same portable file-name grammar on both supported platforms.
+    reserved={"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}
+    if any(part.endswith((" ",".")) or re.search(r'[<>:"|?*\x00-\x1f]',part)
+           or part.split(".",1)[0].upper() in reserved for part in parts):
+        fail(f"unsafe nonportable path: {relative!r}")
     root = root.resolve()
     target = root.joinpath(*parts)
     if not target.resolve().is_relative_to(root):
