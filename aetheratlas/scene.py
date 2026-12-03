@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from functools import lru_cache
+from collections import OrderedDict
+from threading import RLock
 
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .geo import Camera, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
-from .history import active, class_index, equal_bins, state, symbol_radius, year_text
+from .history import active, camera_center, class_index, equal_bins, state, symbol_radius, year_text
 from .project import check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
 
@@ -59,6 +60,8 @@ class Atlas:
         self.project_hash=sha(canonical(self.project))
         self.sources={s.id:s for s in self.project.sources}
         self.datasets={d.id:d for d in self.project.datasets}
+        self._projection_cache=OrderedDict()
+        self._cache_lock=RLock()
         self._validate_history()
 
     def _validate_history(self):
@@ -82,9 +85,18 @@ class Atlas:
                         if overlap and a.entity_id!=b.entity_id and g.intersection(shapes[j]).area>1.0:
                             fail("exclusive historical territories overlap above 1 m²")
 
-    @lru_cache(maxsize=8)
-    def projected(self,dataset,kind,meridian):
-        return tuple((f.id,f.label,tuple(project_geometry(f.geometry,kind,meridian))) for f in self.data[dataset].values())
+    def projected(self,dataset,kind,meridian,tolerance=500.0):
+        # Per-snapshot bounded LRU: never retain old Atlas objects through a global decorator.
+        key=(dataset,kind,meridian,tolerance)
+        with self._cache_lock:
+            if key in self._projection_cache:
+                self._projection_cache.move_to_end(key)
+                return self._projection_cache[key]
+            result=tuple((f.id,f.label,tuple(project_geometry(f.geometry,kind,meridian,tolerance))) for f in self.data[dataset].values())
+            self._projection_cache[key]=result
+            while len(self._projection_cache)>4:
+                self._projection_cache.popitem(last=False)
+            return result
 
     def compile(self,frame,profile="native"):
         p=self.project
@@ -101,7 +113,9 @@ class Atlas:
             fail("unknown render profile")
         kind,meridian=scene.map.projection,scene.map.central_meridian
         camera=fit_camera(scene.map,width,height,tracks.get("camera.zoom",1),tracks.get("camera.rotation",0),
-                          tracks.get("camera.center_lon"),tracks.get("camera.center_lat"))
+                          projected_center=camera_center(scene,frame))
+        # Bucket downward: at most 0.5 px sampled projected chord deviation.
+        tolerance=2.0**math.floor(math.log2(.5/camera.scale))
         theme=THEMES[settings.theme]
         k=min(width,height)/540
         x0,y0,x1,y1=camera.left,camera.top,camera.right,camera.bottom
@@ -119,6 +133,8 @@ class Atlas:
         legends=[]
         warnings=[]
         map_ids=[]
+        selected_versions=[]
+        swatches=[]
         # Geographic graticule: real lon/lat lines, transformed and clipped.
         w,s,e,n=scene.map.extent
         interval=30 if e-w>100 else 10 if e-w>45 else 5 if e-w>15 else 2
@@ -126,13 +142,13 @@ class Atlas:
             if lon in (-180,180):
                 continue
             g=LineString([(lon,lat) for lat in range(-90,91,5)])
-            for pp in project_geometry(g,kind,meridian):
+            for pp in project_geometry(g,kind,meridian,tolerance):
                 q=camera.geometry(pp).intersection(clip)
                 if not q.is_empty:
                     plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
         for lat in range(-80,81,interval):
             g=LineString([(lon,lat) for lon in range(-180,181,5)])
-            for pp in project_geometry(g,kind,meridian):
+            for pp in project_geometry(g,kind,meridian,tolerance):
                 q=camera.geometry(pp).intersection(clip)
                 if not q.is_empty:
                     plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
@@ -174,14 +190,18 @@ class Atlas:
                 bins=layer.bins if layer.classification=="manual" else equal_bins([v.value for v in layer.values],layer.classes)
                 if layer.type=="choropleth":
                     statuses.add(layer.status)
-                    legends.append(f"{layer.label or layer.id} • {layer.unit} • "+ " / ".join(f"{v:.3g}" for v in bins)+" • hatched: no data")
+                    legends.append(f"{layer.label or layer.id} • {layer.unit}")
+                    for j,(lo,hi) in enumerate(zip(bins,bins[1:])):
+                        color=theme.palette[round(j*(len(theme.palette)-1)/max(1,len(bins)-2))]
+                        swatches.append((color,f"{lo:.3g}–{hi:.3g}"+("]" if j==len(bins)-2 else ")")))
+                    swatches.append((None,"No data"))
                 else:
                     role=self.datasets[layer.dataset].role
                     if role=="modern-basemap":
                         map_ids.append("Modern physical land")
                     else:
                         statuses.add(layer.status)
-                for fid,label,geoms in self.projected(layer.dataset,kind,meridian):
+                for fid,label,geoms in self.projected(layer.dataset,kind,meridian,tolerance):
                     color=theme.land
                     missing=False
                     if layer.type=="choropleth":
@@ -198,9 +218,10 @@ class Atlas:
                     statuses.add("unknown")
                 for version in versions:
                     statuses.add(version.status)
+                    selected_versions.append(version.model_dump(mode="json"))
                     add_dataset_sources(version.dataset)
                     source_ids.update(version.source_ids)
-                    geoms=next(gs for fid,_,gs in self.projected(version.dataset,kind,meridian) if fid==version.feature_id)
+                    geoms=next(gs for fid,_,gs in self.projected(version.dataset,kind,meridian,tolerance) if fid==version.feature_id)
                     for g in geoms:
                         draw_geom(g,theme.palette[1],theme.accent,layer.id,version.version_id,version.entity_id,
                                   version.status in QUALIFIED or layer.type=="claim",3)
@@ -212,7 +233,7 @@ class Atlas:
                     # Reuse the CRS84 short-edge unwrap; split at seam before projection.
                     from .geo import geometry
                     g=geometry({"type":"LineString","coordinates":[list(x) for x in route]})
-                    for pp in project_geometry(g,kind,meridian):
+                    for pp in project_geometry(g,kind,meridian,tolerance):
                         q=camera.geometry(pp).intersection(clip)
                         for piece in parts(q):
                             if piece.geom_type!="LineString":
@@ -283,25 +304,55 @@ class Atlas:
         title,ts=fit_text(title,34*k,(x1-x0)*.96,theme.font,12*k)
         surface.append(text(x0,height*.135,title,ts,theme.ink,theme.font))
         surface.append(line(x0,height*.155,x1,height*.155,theme.coast,.6*k))
-        legend=" • ".join(legends) if legends else " • ".join(map_ids) or "Authored map plate"
-        if statuses:
-            legend+="  |  "+", ".join(sorted(statuses)).upper()
-        legend,ls=fit_text(legend,10.5*k,x1-x0,"sans",8*k)
-        surface.append(text(x0,height*.87,legend,ls,theme.ink))
+        # Status gets its own line so truncating a long legend cannot hide uncertainty.
+        qualification=" · ".join(sorted(statuses)).upper() or "PHYSICAL GEOGRAPHY"
+        if map_ids:
+            qualification="MODERN LAND · "+qualification
+        if any(l.type=="claim" and l.visible for l in scene.layers):
+            qualification+=" · HATCHED CLAIMS"
+        qualifier,qs=fit_text(qualification,10*k,x1-x0,"sans",8*k)
+        surface.append(text(x0,height*.86,qualifier,qs,theme.accent))
+        legend=" • ".join(legends) or " • ".join(map_ids) or "Authored map plate"
+        legend,ls=fit_text(legend,10*k,x1-x0,"sans",8*k)
+        if swatches:
+            surface.append(text(x0,height*.883,legend,ls,theme.ink))
+            xx=x0
+            sy=height*.902
+            for color,lab in swatches:
+                tw=text_width(lab,8*k)
+                if xx+tw+16*k>x1:
+                    warnings.append("legend swatches exceed available width; full classification in metadata")
+                    break
+                surface.append(rect(xx,sy-7*k,9*k,8*k,color or theme.paper,theme.coast,.5*k))
+                if color is None:
+                    for n in range(3):
+                        surface.append(line(xx+n*3*k,sy,xx+(n+1)*3*k,sy-7*k,theme.coast,.4*k))
+                surface.append(text(xx+12*k,sy,lab,8*k,theme.ink))
+                xx+=tw+22*k
+        else:
+            surface.append(text(x0,height*.885,legend,ls,theme.ink))
         caption=next((o.text for o in scene.overlays if o.type in ("caption","source-card") and o.start_frame<=frame<o.end_frame),"")
-        if caption:
-            caption,cs=fit_text(caption,12*k,x1-x0,"sans",8*k)
-            surface.append(text(x0,height*.9,caption,cs,theme.ink))
+        if caption and not swatches:
+            caption,cs=fit_text(caption,10*k,x1-x0,"sans",8*k)
+            surface.append(text(x0,height*.909,caption,cs,theme.ink))
+        elif caption:
+            warnings.append("caption text retained in metadata/SRT; thematic legend has priority")
         year_label=year_text(year) if any(l.type in ("territory","claim") for l in scene.layers) else "CRS84"
         footer=f"{scene.map.projection.upper()}  /  {year_label}  /  FRAME {frame+1:04d} OF {settings.frames:04d}"
         surface.append(text(x0,height*.93,footer,9*k,theme.muted))
         credits="Sources: "+"; ".join(self.sources[s].title for s in sorted(source_ids))
+        full_credits=credits
         credits,cs=fit_text(credits,9*k,x1-x0,"sans",7*k)
+        if credits!=full_credits:
+            credits,cs=fit_text("Source IDs: "+", ".join(sorted(source_ids)),9*k,x1-x0,"sans",7*k)
+            warnings.append("full source titles in companion metadata")
         surface.append(text(x0,height*.955,credits,cs,theme.muted))
         if theme.plate=="card":
             surface.append(text(x1,height*.065,"PLATE "+scene.id.upper(),9*k,theme.muted,anchor="end"))
         metadata={"project":p.id,"frame":frame,"scene":scene.id,"year":year,"year_label":year_text(year),
-                  "source_ids":sorted(source_ids),"statuses":sorted(statuses),"hidden_labels":hidden,"warnings":warnings,
+                  "source_ids":sorted(source_ids),"sources":[self.sources[s].model_dump(mode="json") for s in sorted(source_ids)],
+                  "statuses":sorted(statuses),"selected_versions":selected_versions,"classification_legend":swatches,
+                  "caption":caption,"hidden_labels":hidden,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,

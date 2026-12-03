@@ -39,7 +39,7 @@ class LocalBoundary:
         if origin is not None and origin!="http://"+host:
             return await reject(403,"cross-origin requests are forbidden")
         if scope["method"] not in ("GET","HEAD"):
-            if not secrets.compare_digest(headers.get("x-atlas-session",""),self.token):
+            if not secrets.compare_digest(headers.get("x-atlas-session","").encode("utf-8"),self.token.encode("ascii")):
                 return await reject(403,"invalid local session token")
             # Consume a bounded body even for chunked requests; reject before parsing.
             data=bytearray()

@@ -116,6 +116,25 @@ def atomic_write(path: Path, data: bytes, *, overwrite: bool = True):
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
+    @model_validator(mode="before")
+    @classmethod
+    def xml_safe_strings(cls,value):
+        # XML 1.0 disallows control characters and lone surrogate code points.
+        # Validate all strings at the canonical boundary, not just at SVG export.
+        def visit(item):
+            if isinstance(item,str):
+                if any(not (ord(c) in (9,10,13) or 32<=ord(c)<=0xD7FF or 0xE000<=ord(c)<=0xFFFD or 0x10000<=ord(c)<=0x10FFFF) for c in item):
+                    fail("text contains invalid XML/Unicode characters")
+            elif isinstance(item,list):
+                for child in item:
+                    visit(child)
+            elif isinstance(item,dict):
+                for key,child in item.items():
+                    visit(key)
+                    visit(child)
+        visit(value)
+        return value
+
 
 class Source(StrictModel):
     id: Slug
@@ -345,12 +364,23 @@ class Scene(StrictModel):
                     fail("route progress outside [0,1]")
                 if track.target == "camera.zoom" and not 0.05 <= key.value <= 100:
                     fail("camera zoom outside [0.05,100]")
-                if track.target == "camera.center_lat" and not -90 <= key.value <= 90:
-                    fail("camera latitude outside range")
+                if track.target == "camera.center_lat":
+                    cutoff=85.05112878 if self.map.projection=="mercator" else 90
+                    if not -cutoff <= key.value <= cutoff:
+                        fail("camera latitude outside projection domain")
                 if track.target == "camera.center_lon" and not self.map.central_meridian-180 <= key.value <= self.map.central_meridian+180:
                     fail("camera longitude outside seam domain")
                 if track.target == "history.year" and (not key.value.is_integer() or key.easing != "step"):
                     fail("historical year track requires integer values and step easing")
+        lon=next((t for t in self.tracks if t.target=="camera.center_lon"),None)
+        lat=next((t for t in self.tracks if t.target=="camera.center_lat"),None)
+        if lon and any(abs(a.value-b.value)>180 and b.easing!="step" for a,b in zip(lon.keys,lon.keys[1:])):
+            fail("camera track crosses its map seam; change the central meridian or use a cut")
+        if lon and lat and [(k.frame,k.easing) for k in lon.keys]!=[(k.frame,k.easing) for k in lat.keys]:
+            fail("paired camera center axes must share frame indices and easing")
+        captions=sorted((o for o in self.overlays if o.type=="caption"),key=lambda o:o.start_frame)
+        if any(a.end_frame>b.start_frame for a,b in zip(captions,captions[1:])):
+            fail("caption intervals must not overlap")
         for overlay in self.overlays:
             if not self.start_frame <= overlay.start_frame < overlay.end_frame <= self.end_frame:
                 fail("overlay interval outside scene")
@@ -390,6 +420,8 @@ class Project(StrictModel):
                         fail("unknown layer dataset")
                     if layer.role and layer.role != datasets[layer.dataset].role:
                         fail("layer/dataset role mismatch")
+                    if datasets[layer.dataset].role=="illustrative" and layer.status not in ("illustrative","unknown"):
+                        fail("illustrative dataset cannot be promoted to factual evidence")
                 for version in layer.versions:
                     source_refs(version.source_ids)
                     if version.dataset not in datasets or datasets[version.dataset].role == "modern-basemap":
@@ -420,4 +452,14 @@ def validate_data_files(root: Path,project: Project):
         if file.stat().st_size > MAX_DATA or file_sha(file) != dataset.sha256:
             fail(f"dataset size or checksum mismatch: {dataset.id}")
     if project.narration:
-        local_path(root, project.narration)
+        audio=local_path(root,project.narration)
+        if audio.suffix.lower() not in (".wav",".mp3"):
+            fail("narration must be a local WAV or MP3 file")
+        if audio.stat().st_size>MAX_DATA:
+            fail("narration exceeds byte limit")
+        with audio.open("rb") as stream:
+            magic=stream.read(12)
+        if audio.suffix.lower()==".wav" and not (magic[:4] in (b"RIFF",b"RF64") and magic[8:12]==b"WAVE"):
+            fail("narration WAV header is invalid")
+        if audio.suffix.lower()==".mp3" and not (magic.startswith(b"ID3") or len(magic)>1 and magic[0]==255 and magic[1]&224==224):
+            fail("narration MP3 header is invalid")

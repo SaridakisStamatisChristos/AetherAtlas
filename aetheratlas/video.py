@@ -159,7 +159,9 @@ def captions(project):
 def fingerprint(atlas,profile,version,dimensions):
     p=atlas.project
     dependencies={m:importlib.metadata.version(m) for m in ("aetheratlas","skia-python","shapely","pyproj","fonttools","numpy")}
-    value={"project":atlas.project_hash,"datasets":{d.id:d.sha256 for d in p.datasets},"assets":atlas.asset_hashes,
+    code_root=Path(__file__).parent
+    code_hashes={name.name:file_sha(name) for name in sorted(code_root.glob("*.py"))}
+    value={"renderer_code_sha256":code_hashes,"project":atlas.project_hash,"datasets":{d.id:d.sha256 for d in p.datasets},"assets":atlas.asset_hashes,
            "profile":profile,"dimensions":dimensions,"fps":p.settings.fps,"frames":p.settings.frames,"seed":p.settings.seed,
            "encoder":version,"codec":"libx264","pix_fmt":"yuv420p","color":"bt709","chunk_seconds":CHUNK_SECONDS,
            "runtime":platform.platform(),"python":platform.python_version(),"dependencies":dependencies,
@@ -182,7 +184,6 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
             for frame in range(start,end):
                 cancel.check()
                 proc.stdin.write(render_frame(atlas.compile(frame,profile).display))
-                progress(frame+1)
             proc.stdin.close()
             if proc.wait(timeout=120)!=0:
                 cancel.check()
@@ -207,6 +208,7 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
     cancel.check()
     checked_video(part,width,height,fps,end-start)
     os.replace(part,target)
+    progress(end)
     return args
 
 
@@ -254,7 +256,9 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
         if output.exists() and not overwrite:
             if resume and manifest.exists():
                 existing=read_json(manifest)
-                if existing.get("fingerprint")==key and existing.get("mp4_sha256")==file_sha(output):
+                if (existing.get("fingerprint")==key and existing.get("mp4_sha256")==file_sha(output)
+                    and all(output.with_suffix(ext).is_file() and existing.get(field)==file_sha(output.with_suffix(ext))
+                            for ext,field in ((".png","poster_sha256"),(".srt","captions_sha256")))):
                     checked_video(output,width,height,fps,n)
                     progress(n,n)
                     return output,existing
@@ -299,9 +303,15 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
         args=[executable("ffmpeg"),"-hide_banner","-loglevel","error","-nostdin","-y","-f","concat","-safe","1","-i",str(concat)]
         if p.narration:
             audio=local_path(atlas.root,p.narration)
-            if file_sha(audio)!=parameters["narration"]:
-                fail("narration changed after job started")
-            args += ["-i",str(audio),"-map","0:v:0","-map","1:a:0","-af","apad","-t",f"{n/fps:.9f}","-c:a","aac","-ar","48000"]
+            # Lock the exact bytes into this render job, force a non-playlist demuxer,
+            # and prohibit network protocols regardless of filename/content.
+            audio_data=audio.read_bytes()
+            if len(audio_data)>256*1024*1024 or sha(audio_data)!=parameters["narration"]:
+                fail("narration changed after job started or exceeds byte cap")
+            locked_audio=work/("narration"+audio.suffix.lower())
+            atomic_write(locked_audio,audio_data)
+            args += ["-protocol_whitelist","file,pipe","-f","wav" if audio.suffix.lower()==".wav" else "mp3",
+                     "-i",str(locked_audio),"-map","0:v:0","-map","1:a:0","-af","apad","-t",f"{n/fps:.9f}","-c:a","aac","-ar","48000"]
         else:
             args += ["-map","0:v:0","-an"]
         args += ["-c:v","copy","-movflags","+faststart",str(part)]
@@ -323,7 +333,8 @@ def render_video(workspace,profile="draft",*,workers=1,resume=False,overwrite=Fa
                     "width":width,"height":height,"fps":{"numerator":fps,"denominator":1},"frames":n,
                     "duration":{"numerator":n,"denominator":fps},"pixel_format":"yuv420p","color_space":"bt709","alpha":False,
                     "audio":None if not audio_streams else {"channels":audio_streams[0]["channels"],"sample_rate":int(audio_streams[0]["sample_rate"])},
-                    "captions":caption_path.name,"poster":poster.name,"source_ids":source_ids,
+                    "captions":caption_path.name,"captions_sha256":file_sha(caption_path),
+                    "poster":poster.name,"poster_sha256":file_sha(poster),"source_ids":source_ids,
                     "sources":[s.model_dump(mode="json") for s in p.sources],"fingerprint":key,"parameters":parameters,
                     "geometry_repairs":atlas.repairs,"commands":commands+[args],"elapsed_seconds":time.monotonic()-started}
             if overwrite:

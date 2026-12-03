@@ -118,6 +118,8 @@ def text_outline(text,size,kind):
 
 
 def text(x,y,value,size,color,kind="sans",anchor="start"):
+    # GeoJSON properties may bypass the project schema; replace invalid XML controls.
+    value="".join(c if ord(c) in (9,10,13) or 32<=ord(c)<=0xD7FF or 0xE000<=ord(c)<=0xFFFD or 0x10000<=ord(c)<=0x10FFFF else "\uFFFD" for c in value)
     if not value:
         return ""
     width=text_width(value,size,kind)

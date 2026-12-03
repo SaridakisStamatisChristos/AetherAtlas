@@ -28,9 +28,11 @@ def coordinate(p):
 
 
 def unwrap(coords):
+    if not isinstance(coords,list):
+        fail("line or ring coordinates must be an array")
     points = [coordinate(p) for p in coords]
-    if not points:
-        fail("empty line or ring")
+    if len(points)<2:
+        fail("line or ring requires at least two positions")
     output = [points[0]]
     offset = 0
     for (x,y), (prev,prev_y) in zip(points[1:],points):
@@ -48,7 +50,7 @@ def unwrap(coords):
 
 
 def ring(coords):
-    if len(coords) < 4 or coords[0] != coords[-1]:
+    if not isinstance(coords,list) or len(coords) < 4 or coords[0] != coords[-1]:
         fail("unclosed or undersized polygon ring")
     p = unwrap(coords)
     if len(set(p[:-1])) < 3 or abs(p[0][0]-p[-1][0]) > 1e-8:
@@ -58,8 +60,8 @@ def ring(coords):
 
 
 def polygon(coords):
-    if not coords:
-        fail("empty polygon")
+    if not isinstance(coords,list) or not coords:
+        fail("empty or malformed polygon")
     exterior = ring(coords[0])
     center = (min(p[0] for p in exterior)+max(p[0] for p in exterior))/2
     holes = []
@@ -75,6 +77,8 @@ def geometry(raw, *, repair_record=None):
     if not isinstance(raw,dict) or "coordinates" not in raw:
         fail("unsupported or missing GeoJSON geometry")
     kind, c = raw.get("type"),raw["coordinates"]
+    if not isinstance(c,list) or not c:
+        fail("empty or malformed coordinate array")
     if kind == "Point":
         g = Point(coordinate(c))
     elif kind == "MultiPoint":
@@ -129,6 +133,11 @@ def seam_parts(g, meridian=0, cutoff=90):
     for part in parts(g):
         shifted = affinity.translate(part,xoff=-meridian)
         lo,_,hi,_ = shifted.bounds
+        if part.geom_type=="Point":
+            x=(shifted.x+180)%360-180
+            if abs(shifted.y)<=cutoff:
+                yield Point(x,shifted.y)
+            continue
         for k in range(math.ceil((-180-hi)/360),math.floor((180-lo)/360)+1):
             candidate = affinity.translate(shifted,xoff=k*360)
             for piece in parts(candidate.intersection(clip)):
@@ -170,14 +179,53 @@ def densify(coords,step=1.0):
     return result
 
 
-def project_geometry(g,kind,meridian=0):
+def projected_coords(coords,proj,tolerance):
+    """Bounded, symmetric adaptive sampling in projected metres.
+
+    Test quarter/midpoint deviations against the projected chord; subdivision
+    decisions are reversal-invariant, preserving identical shared edges.
+    The angular ceiling also prevents missing curvature between sample points.
+    """
+    from math import hypot
+    result=[]
+    count=0
+    def edge(a,b,pa,pb,depth):
+        nonlocal count
+        samples=[(a[0]+(b[0]-a[0])*q,a[1]+(b[1]-a[1])*q) for q in (.25,.5,.75)]
+        mids=[proj(*m,errcheck=True) for m in samples]
+        err=max(hypot(p[0]-(pa[0]+(pb[0]-pa[0])*q),p[1]-(pa[1]+(pb[1]-pa[1])*q))
+                for p,q in zip(mids,(.25,.5,.75)))
+        angular=max(abs(a[0]-b[0]),abs(a[1]-b[1]))
+        if err<=tolerance and angular<=2:
+            count+=1
+            if count>MAX_VERTICES:
+                fail("projected geometry vertex limit exceeded")
+            result.append(pa)
+            return
+        if depth>=18:
+            fail("projection densification exceeded bounded subdivision; reduce zoom")
+        mid=samples[1]
+        edge(a,mid,pa,mids[1],depth+1)
+        edge(mid,b,mids[1],pb,depth+1)
+    for a,b in zip(coords,coords[1:]):
+        edge(a,b,proj(*a,errcheck=True),proj(*b,errcheck=True),0)
+    if coords:
+        result.append(proj(*coords[-1],errcheck=True))
+    return result
+
+
+def project_geometry(g,kind,meridian=0,tolerance=500.0):
+    if not math.isfinite(tolerance) or tolerance<=0:
+        fail("invalid projection sampling tolerance")
     proj=transformers(kind)[0].transform
     for p in seam_parts(g,meridian,CUTOFF if kind=="mercator" else 90):
         if p.geom_type=="Polygon":
-            p=Polygon(densify(list(p.exterior.coords)),[densify(list(h.coords)) for h in p.interiors])
+            out=Polygon(projected_coords(list(p.exterior.coords),proj,tolerance),
+                        [projected_coords(list(h.coords),proj,tolerance) for h in p.interiors])
         elif p.geom_type=="LineString":
-            p=LineString(densify(list(p.coords)))
-        out=transform(proj,p)
+            out=LineString(projected_coords(list(p.coords),proj,tolerance))
+        else:
+            out=transform(proj,p)
         if not out.is_valid:
             fail(f"invalid projected geometry: {explain_validity(out)}")
         yield out
@@ -190,12 +238,18 @@ class Feature:
     geometry: object
 
 
-def vertex_count(coords):
-    if not isinstance(coords,list):
-        fail("malformed coordinate array")
+def vertex_count(coords,depth=0):
+    if not isinstance(coords,list) or depth>4:
+        fail("malformed or overnested coordinate array")
     if coords and isinstance(coords[0],(int,float)):
+        coordinate(coords)
         return 1
-    return sum(vertex_count(c) for c in coords)
+    total=0
+    for child in coords:
+        total+=vertex_count(child,depth+1)
+        if total>MAX_VERTICES:
+            fail("geometry vertex limit exceeded")
+    return total
 
 
 def load_features(path, *, bundled=False, repairs=None):
@@ -293,7 +347,7 @@ class Camera:
         return affinity.affine_transform(g,[self.scale*c,self.scale*s,self.scale*s,-self.scale*c,x,y])
 
 
-def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None):
+def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None,projected_center=None):
     w,s,e,n=spec.extent
     boundary=densify([(w,s),(e,s),(e,n),(w,n),(w,s)],0.5)
     pts=[project_xy(x,y,spec.projection,spec.central_meridian) for x,y in boundary]
@@ -306,6 +360,8 @@ def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=No
     if center_lon is not None or center_lat is not None:
         cx,cy=project_xy(center_lon if center_lon is not None else (w+e)/2,
                          center_lat if center_lat is not None else (s+n)/2,spec.projection,spec.central_meridian)
+    if projected_center is not None:
+        cx,cy=projected_center
     return Camera(cx,cy,scale,rotation,width,height,top,bottom,left,right)
 
 

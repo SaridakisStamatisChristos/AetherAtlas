@@ -21,11 +21,7 @@ def evaluate(track,frame):
     if i==len(keys)-1 or keys[i+1].easing=="step":
         return keys[i].value
     a,b=keys[i:i+2]
-    u=(frame-a.frame)/(b.frame-a.frame)
-    if b.easing=="smoothstep":
-        u=u*u*(3-2*u)
-    elif b.easing=="cubic":
-        u=4*u**3 if u<.5 else 1-(-2*u+2)**3/2
+    u=eased((frame-a.frame)/(b.frame-a.frame),b.easing)
     if track.target=="camera.zoom":
         return math.exp(math.log(a.value)*(1-u)+math.log(b.value)*u)
     if track.target=="camera.rotation":
@@ -68,3 +64,37 @@ def symbol_radius(value,maximum,max_radius):
     if not 0<=value<=maximum or maximum<=0:
         fail("symbol value outside nonnegative scale")
     return max_radius*math.sqrt(value/maximum)
+
+def eased(u,easing):
+    if easing=="step":
+        return 0.0
+    if easing=="smoothstep":
+        return u*u*(3-2*u)
+    if easing=="cubic":
+        return 4*u**3 if u<.5 else 1-(-2*u+2)**3/2
+    return u
+
+
+def camera_center(scene,frame):
+    """Interpolate centers in projected space rather than longitude/latitude."""
+    from .geo import project_xy
+    lon=next((t for t in scene.tracks if t.target=="camera.center_lon"),None)
+    lat=next((t for t in scene.tracks if t.target=="camera.center_lat"),None)
+    if not lon and not lat:
+        return None
+    w,s,e,n=scene.map.extent
+    driver=lon or lat
+    keys=driver.keys
+    def at(i):
+        return project_xy(lon.keys[i].value if lon else (w+e)/2,lat.keys[i].value if lat else (s+n)/2,
+                          scene.map.projection,scene.map.central_meridian)
+    i=bisect_right([k.frame for k in keys],frame)-1
+    if i<0:
+        return at(0)
+    if i==len(keys)-1:
+        return at(i)
+    a,b=keys[i:i+2]
+    u=eased((frame-a.frame)/(b.frame-a.frame),b.easing)
+    x,y=at(i)
+    X,Y=at(i+1)
+    return (x+(X-x)*u,y+(Y-y)*u)

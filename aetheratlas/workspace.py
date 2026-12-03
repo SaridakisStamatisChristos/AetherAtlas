@@ -27,7 +27,7 @@ class Workspace:
             self.root=self.root.parent
         self.lock=threading.RLock()
         self.atlas=Atlas(self.root)
-        self.raw_hash=file_sha(self.root/"project.json")
+        self.raw_hash=file_sha(local_path(self.root,"project.json"))
 
     def snapshot(self):
         with self.lock:
@@ -35,7 +35,7 @@ class Workspace:
             return self.atlas,self.raw_hash
 
     def refresh(self):
-        actual=file_sha(self.root/"project.json")
+        actual=file_sha(local_path(self.root,"project.json"))
         if actual!=self.raw_hash:
             fresh=Atlas(self.root)
             self.atlas=fresh
@@ -47,14 +47,14 @@ class Workspace:
             if expected!=self.raw_hash:
                 raise RevisionConflict("stale revision: reload before writing")
             new=Atlas(self.root,value)
-            previous=(self.root/"project.json").read_bytes()
+            previous=local_path(self.root,"project.json").read_bytes()
             # Detect changes made by another editor during validation.
-            if file_sha(self.root/"project.json")!=expected:
+            if file_sha(local_path(self.root,"project.json"))!=expected:
                 raise RevisionConflict("workspace changed during validation")
             backup=local_path(self.root,"project.last-good.json",exists=False)
             atomic_write(backup,previous)
             data=canonical(new.project)
-            atomic_write(self.root/"project.json",data)
+            atomic_write(local_path(self.root,"project.json"),data)
             self.atlas=new
             self.raw_hash=sha(data)
             return self.atlas,self.raw_hash
