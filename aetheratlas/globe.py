@@ -101,7 +101,7 @@ def globe_elements(cx,cy,r,lon,lat,roll=0.,*,routes=(),markers=(),resolution=720
     e=[]
     for i in range(10,0,-1):
         e.append(circle(cx,cy,r+i*1.1,"none","#41799c",1.3,opacity=str(round(.025+.012*(10-i),3))))
-    e.append(element("image",x=cx-r,y=cy-r,width=2*r,height=2*r,href=png_uri(sphere_image(resolution,camera))))
+    e.append(element("image",x=cx-r,y=cy-r,width=2*r,height=2*r,**{"xlink:href":png_uri(sphere_image(resolution,camera))}))
     def lines(points,color,sw):
         for run in visible_runs(points@camera.T):
             e.append(path(coords_path([(cx+r*x,cy-r*y) for x,y in run]),stroke=color,sw=sw))

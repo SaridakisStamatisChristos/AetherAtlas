@@ -58,6 +58,12 @@ class Terrain(StrictModel):
         if not a<c or not b<d:fail("invalid relief extent")
         return self
 
+class Photo(StrictModel):
+    path:str
+    sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    source_id:Slug
+    rights_attestation:str=Field(min_length=1,max_length=1000)
+
 class Shot(StrictModel):
     id:Slug
     title:str=Field(min_length=1,max_length=120)
@@ -71,6 +77,8 @@ class Shot(StrictModel):
     terrain:Terrain|None=None
     plate_frame:int|None=Field(default=None,ge=0)
     archive_style:Literal["document-stack","photo-frame","timeline","engraved-route"]="document-stack"
+    photo:Photo|None=None
+    overlay_motion_blur:int=Field(default=0,ge=0,le=4)
     transition:Literal["cut","editorial-fade"]="cut"
     fade_frames:int=Field(default=0,ge=0,le=120)
     @model_validator(mode="after")
@@ -80,6 +88,8 @@ class Shot(StrictModel):
         if (self.kind=="plate")!=(self.plate_frame is not None):fail("plate shot requires existing film frame")
         if self.transition=="cut" and self.fade_frames or self.transition=="editorial-fade" and not 1<=self.fade_frames<self.frames:
             fail("invalid transition duration")
+        if self.photo is not None and (self.kind!="archive" or self.archive_style!="photo-frame" or self.photo.source_id not in self.sources or not self.photo.rights_attestation.strip()):fail("photo requires archive photo-frame, source and rights attestation")
+        if self.overlay_motion_blur and (self.kind!="archive" or self.archive_style!="document-stack"):fail("motion echoes only supported for decorative paper stack")
         if self.kind not in ("globe","archive") and (self.markers or self.routes):fail("markers/routes only supported on globe/archive")
         return self
 
@@ -156,12 +166,16 @@ def label(x,y,value,size,width,color="#e9e9dc",kind="sans"):
     s,sz=fit_text(value,size,width,kind,minimum=max(8,size*.5))
     return text(x,y,s,sz,color,kind)
 
+class CinemaDisplay(DisplayList):
+    def svg(self):
+        return super().svg().replace(b'<svg xmlns="http://www.w3.org/2000/svg"',b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"',1)
+
 class Cinema:
     def __init__(self,root,film=None):
         self.root=Path(root).resolve()
         self.film=Film.model_validate(film.model_dump(mode="json") if isinstance(film,Film) else film) if film is not None else CinemaStore(root).snapshot()[0]
         self.hash=sha(canonical(self.film));self.sources={s.id:s for s in self.film.sources}
-        self.shots=[];start=0;self.terrain={};self.atlas=None
+        self.shots=[];start=0;self.terrain={};self.atlas=None;self.photos={};self._terrain_cache={}
         from .terrain import verify
         from .scene import Atlas
         from .project import check_assets
@@ -179,7 +193,21 @@ class Cinema:
                     from pyproj import CRS
                     crs=CRS.from_epsg(t.epsg)
                     if not crs.is_projected or any(abs(a.unit_conversion_factor-1)>1e-12 for a in crs.axis_info[:2]):fail("relief grid must use projected metres")
+                    if not any(self.sources[id].locator==m["locator"] and self.sources[id].rights==m["license"] for id in s.sources):fail("relief source declaration must match DEM locator and rights")
                     self.terrain[s.id]=(manifest.parent,m)
+                if s.photo is not None:
+                    from .digitize import probe_scan
+                    from PIL import Image
+                    import io
+                    p=local_path(self.root,s.photo.path)
+                    if p.stat().st_size>32*1024*1024:fail("photo byte limit")
+                    raw=p.read_bytes()
+                    if sha(raw)!=s.photo.sha256:fail("photo hash mismatch")
+                    probe_scan(raw)
+                    with Image.open(io.BytesIO(raw)) as im:
+                        im=im.convert("RGBA");im.thumbnail((1600,1600),Image.Resampling.LANCZOS)
+                        self.photos[s.id]=np.array(im)
+                    if sum(v.nbytes for v in self.photos.values())>64*1024*1024:fail("cinematic photo decoded memory cap")
                 if s.kind=="plate":
                     if self.atlas is None:self.atlas=Atlas(self.root)
                     if s.plate_frame>=self.atlas.project.settings.frames:fail("plate frame outside base film")
@@ -193,13 +221,15 @@ class Cinema:
         if type(frame) is not int or not 0<=frame<self.film.settings.frames:fail("frame outside cinematic film")
         import bisect
         return self.shots[bisect.bisect_right([v[0] for v in self.shots],frame)-1]
-    @lru_cache(maxsize=4)
     def terrain_grid(self,id):
+        if id in self._terrain_cache:return self._terrain_cache[id]
         from .terrain import sample as sample_terrain
         s=next(s for _,_,_,s in self.shots if s.id==id);t=s.terrain;root,m=self.terrain[id]
         z,affine,actual=sample_terrain(root,t.epsg,t.bounds,t.samples,t.samples)
         if actual!=m:fail("terrain changed after cinematic snapshot")
-        return z,abs(affine.a),abs(affine.e)
+        if len(self._terrain_cache)>=4:self._terrain_cache.pop(next(iter(self._terrain_cache)))
+        result=(z,abs(affine.a),abs(affine.e));self._terrain_cache[id]=result
+        return result
     def compile(self,frame,profile="native",*,transparent=False):
         start,end,c,s=self.locate(frame);local=frame-start;camera=sample(s.camera,local)
         w,h=dimensions(self.film.settings,profile)
@@ -223,7 +253,7 @@ class Cinema:
             z,dx,dy=self.terrain_grid(s.id);t=s.terrain
             rw=min(1600,max(64,round((W-2*pad)*scale)));rh=min(1600,max(64,round((bottom-top)*scale)))
             image,_,details=relief(z,dx,dy,rw,rh,azimuth=(t.azimuth+camera["longitude"])%360,elevation=t.elevation,exaggeration=t.exaggeration,near=t.near,far=t.far,zoom=camera["zoom"])
-            e.append(element("image",x=pad,y=top,width=W-2*pad,height=bottom-top,href=png_uri(image)))
+            e.append(element("image",x=pad,y=top,width=W-2*pad,height=bottom-top,**{"xlink:href":png_uri(image)}))
             meta.update(details,terrain=self.terrain[s.id][1])
             e.append(label(pad,bottom-5,f"DEM · elevation ×{t.exaggeration:g} · {self.terrain[s.id][1]['vertical_datum']}",14,W-2*pad))
         elif s.kind=="plate":
@@ -235,11 +265,11 @@ class Cinema:
             img=np.array(Image.open(io.BytesIO(render_frame(plate.display))).convert("RGBA"))
             pw,ph=plate.display.width,plate.display.height
             k=min((W-2*pad)/pw,(bottom-top)/ph)
-            e.append(element("image",x=(W-pw*k)/2,y=(top+bottom-ph*k)/2,width=pw*k,height=ph*k,href=png_uri(img)))
+            e.append(element("image",x=(W-pw*k)/2,y=(top+bottom-ph*k)/2,width=pw*k,height=ph*k,**{"xlink:href":png_uri(img)}))
             meta["base_frame"]=s.plate_frame;meta["base_project_sha256"]=self.atlas.project_hash
         else:
             from .archive_art import archive_elements
-            art,details=archive_elements(W,H,top,bottom,s,local,camera)
+            art,details=archive_elements(W,H,top,bottom,s,local,camera,self.photos.get(s.id))
             e.extend(art);meta.update(details)
         if s.transition=="editorial-fade" and local<s.fade_frames:
             # Editorial dip from solid color; never geographic interpolation.
@@ -252,5 +282,5 @@ class Cinema:
                   label(pad,H-47,self.film.qualification,12,W-2*pad,"#d4b481"),
                   label(pad,H-27,"Sources: "+", ".join(s.sources),11,W-2*pad,"#d9e5e7")])
         # Title/footer remain stable, never motion-blurred.
-        display=DisplayList(w,h,self.film.title,tuple(definitions),(f'<g transform="scale({scale:.12f})">'+"".join(e)+"</g>",))
+        display=CinemaDisplay(w,h,self.film.title,tuple(definitions),(f'<g transform="scale({scale:.12f})">'+"".join(e)+"</g>",))
         return display,meta
