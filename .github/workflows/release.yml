@@ -3,6 +3,7 @@ on:
   push:
     branches: ['feature/aetheratlas-v1']
     paths:
+      - '.gitattributes'
       - 'aetheratlas/**'
       - 'tests/**'
       - 'tools/**'
@@ -45,6 +46,8 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - run: python -m pip install -c requirements-lock.txt -e '.[dev]'
+      - name: Verify byte-exact bundled assets and committed datasets
+        run: python -c "from pathlib import Path; from aetheratlas.project import check_assets; from aetheratlas.scene import Atlas; check_assets(); [Atlas(p.parent) for p in Path('examples').glob('*/project.json')]"
       - run: python -m pip check
       - run: python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools
       - run: python -m mypy --follow-imports=silent --ignore-missing-imports aetheratlas/sdk.py

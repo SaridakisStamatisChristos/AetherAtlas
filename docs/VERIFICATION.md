@@ -24,3 +24,7 @@ Cold Atlas construction 0.01819 s. Peak Python process RSS 135,921,664 bytes (do
 Local supplementary CPython 3.13 Skia wheel was available, but local Chromium navigation was blocked by the host browser administrator policy; target Ubuntu Chromium CI succeeded independently. CPython 3.13 is not a supported release target. No external runtime bridge executed for OmO; native fallback was used.
 
 Full exact-revision Windows/Ubuntu matrix and 20 s HD sample are configured in release.yml. Read actual run results before claiming verification.
+
+## Windows checkout regression
+
+Run 47075821314: Ubuntu completed the entire integration lane, including the full HD sample, wheel build, isolated offline install and installer. Windows passed provisioning, dependency resolution, lint and SDK type checking but failed 22 tests at the same bundled OFL.txt integrity check (15 passed). The committed OFL blob still matches its upstream pin. Windows checkout line-ending conversion is the root-cause candidate; enforce LF for normal text and disable text conversion on byte-addressed bundled assets and example datasets. Preserve all original data hashes and assertions. Re-run the complete matrix before release.
