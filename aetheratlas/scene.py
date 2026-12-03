@@ -107,7 +107,7 @@ class Atlas:
             self._projection_cache[key]=(result,weight)
             return result
 
-    def compile(self,frame,profile="native"):
+    def compile(self,frame,profile="native",*,transparent=False):
         p=self.project
         scene,year,tracks=state(p,frame)
         settings=p.settings
@@ -133,11 +133,11 @@ class Atlas:
         xmin,xmax=min(x for x,y in corners),max(x for x,y in corners)
         ymin,ymax=min(y for x,y in corners),max(y for x,y in corners)
         definitions=[f'<clipPath id="plate-clip">{rect(x0,y0,x1-x0,y1-y0,"white")}</clipPath>']
-        surface=[rect(0,0,width,height,theme.paper),*texture(theme,width,height,settings.seed)]
-        if theme.plate=="card":
+        surface=[] if transparent else [rect(0,0,width,height,theme.paper),*texture(theme,width,height,settings.seed)]
+        if theme.plate=="card" and not transparent:
             surface.extend([rect(x0+5*k,y0+7*k,x1-x0,y1-y0,"#000000",opacity=".13"),
                             rect(x0-7*k,y0-7*k,x1-x0+14*k,y1-y0+14*k,"#FFF9ED",theme.coast,.5*k)])
-        plate=[rect(x0,y0,x1-x0,y1-y0,theme.sea)]
+        plate=[] if transparent else [rect(x0,y0,x1-x0,y1-y0,theme.sea)]
         picks=[]
         label_candidates=[]
         source_ids=set()
@@ -455,7 +455,7 @@ class Atlas:
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,
-                  "width":width,"height":height,"fps":settings.fps}
+                  "width":width,"height":height,"fps":settings.fps,"transparent":transparent}
         display=DisplayList(width,height,p.title,tuple(definitions),tuple(surface))
         metadata["display_sha256"]=sha(display.svg())
         return CompiledScene(display,camera,kind,meridian,tuple(picks),metadata)

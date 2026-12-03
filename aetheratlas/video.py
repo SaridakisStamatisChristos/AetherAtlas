@@ -76,6 +76,12 @@ def checked_video(path,width,height,fps,frames):
         fail("video color metadata mismatch")
     if abs(float(v.get("duration",meta["format"]["duration"]))-frames/fps)>1/fps+.002:
         fail("video duration mismatch")
+    raw=command([executable("ffprobe"),"-v","error","-protocol_whitelist","file,pipe","-f","mov",
+                 "-select_streams","v:0","-show_entries","frame=best_effort_timestamp","-of","json",str(path)],timeout=120)
+    pts=json.loads(raw)["frames"]
+    base=Fraction(v["time_base"])
+    if len(pts)!=frames or any(Fraction(int(frame.get("best_effort_timestamp",-1)))*base!=Fraction(i)/fps for i,frame in enumerate(pts)):
+        fail("video presentation timestamps are not exactly frame-addressed")
     return meta
 
 
@@ -166,10 +172,20 @@ def fingerprint(atlas,profile,version,dimensions):
     code_hashes={name.name:file_sha(name) for name in sorted(code_root.glob("*.py"))}
     value={"renderer_code_sha256":code_hashes,"project":atlas.project_hash,"datasets":{d.id:d.sha256 for d in p.datasets},"assets":atlas.asset_hashes,
            "profile":profile,"dimensions":dimensions,"fps":p.settings.fps,"frames":p.settings.frames,"seed":p.settings.seed,
-           "encoder":version,"codec":"libx264","pix_fmt":"yuv420p","color":"bt709","chunk_seconds":CHUNK_SECONDS,
+           "encoder":version,"codec":"libx264","pix_fmt":"yuv420p","color":"bt709","color_conversion":"sRGB EOTF -> BT.709 OETF -> limited-range YCbCr","chunk_seconds":CHUNK_SECONDS,
            "runtime":platform.platform(),"python":platform.python_version(),"dependencies":dependencies,
            "narration":file_sha(local_path(atlas.root,p.narration)) if p.narration else None}
     return sha(canonical(value)),value
+
+
+def video_filter():
+    # Invert the sRGB transfer, apply BT.709 OETF, then convert encoded RGB
+    # to limited-range YCbCr with the BT.709 matrix. No metadata-only retag.
+    linear="if(lte(val/255,0.04045),val/255/12.92,pow((val/255+0.055)/1.055,2.4))"
+    transfer=f"255*if(lt({linear},0.018),4.5*({linear}),1.099*pow({linear},0.45)-0.099)"
+    lut=":".join(f"{channel}='{transfer}'" for channel in "rgb")
+    return ("format=rgb24,lutrgb="+lut+",scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+            "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709")
 
 
 def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress):
@@ -178,7 +194,7 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
     log=target.with_suffix(".log")
     part.unlink(missing_ok=True)
     args=[ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-y","-f","image2pipe","-vcodec","png","-framerate",str(fps),"-i","pipe:0",
-          "-an","-c:v","libx264","-preset","fast","-crf","20","-vf","scale=out_color_matrix=bt709,format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+          "-an","-c:v","libx264","-preset","fast","-crf","20","-vf",video_filter(),
           "-pix_fmt","yuv420p","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-color_range","tv","-threads","2",str(part)]
     with log.open("wb") as errors:
         proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=errors)

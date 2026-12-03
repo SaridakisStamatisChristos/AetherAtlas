@@ -64,6 +64,7 @@ def parser():
             a.add_argument("--format",choices=["png","svg"],default="png")
             a.add_argument("--out",type=Path,required=True)
             a.add_argument("--overwrite",action="store_true")
+            a.add_argument("--transparent",action="store_true",help="omit paper/sea background for compositing")
         if name=="inspect":
             a.add_argument("--json",action="store_true")
         if name=="validate":
@@ -132,7 +133,7 @@ def execute(args):
         emit({"valid":True,"project_sha256":a.project_hash,"geometry_repairs":a.repairs,"frames_checked":evidence})
     elif cmd in ("render","inspect"):
         a=Atlas(args.workspace)
-        s=a.compile(args.frame,args.profile)
+        s=a.compile(args.frame,args.profile,transparent=getattr(args,"transparent",False))
         if cmd=="inspect":
             emit(s.metadata)
         else:

@@ -185,6 +185,7 @@ def render_frame(display,format="png"):
     if dom is None:
         fail("Skia rejected generated SVG display list")
     dom.setContainerSize(skia.Size(display.width,display.height))
+    surface.getCanvas().clear(skia.ColorTRANSPARENT)
     dom.render(surface.getCanvas())
     data=surface.makeImageSnapshot().encodeToData(skia.kPNG,100)
     if data is None:
