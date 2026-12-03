@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=atlas-session]').content;
-let doc,revision,frame=0,selected=0,generation=0,undo=[],redo=[],busy=false,play=false,job=null,picked=null,drag=null,mode=null,previewPending=false,dropped=0;
+let doc,revision,frame=0,selected=0,generation=0,undo=[],redo=[],busy=false,play=false,job=null,picked=null,drag=null,mode=null,previewPending=false,dropped=0,selectedKey=null;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const message=x=>{$('status').textContent=String(x);};
 async function api(url,method='GET',body){
@@ -32,10 +32,11 @@ function updateUI(){
  options($('track-target'),targets,$('track-target').value||targets[0]);refreshKeys();
  $('project-json').value=JSON.stringify(doc,null,2);$('cuts').replaceChildren();
  for(const a of doc.scenes){const k=document.createElement('button');k.className='cut';k.textContent=a.id+' · '+a.start_frame;k.onclick=()=>setFrame(a.start_frame);$('cuts').append(k);}
+ $('events').replaceChildren();for(const event of s.events||[]){const node=document.createElement('button');node.className='key';node.textContent=event.year+' · '+event.title;const key=s.tracks.find(t=>t.target==='history.year')?.keys.find(k=>k.value===event.year);node.onclick=()=>key?setFrame(key.frame):message('Event year '+event.year+'; add a history.year key to select it');$('events').append(node);}
  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
 }
 function refreshKeys(){const s=scene(),target=$('track-target').value,t=s.tracks.find(x=>x.target===target);$('keys').replaceChildren();
- for(const k of t?.keys||[]){const node=document.createElement('button');node.className='key';node.textContent=k.frame+': '+k.value;node.onclick=()=>{setFrame(k.frame);$('track-value').value=k.value;$('easing').value=k.easing;};$('keys').append(node);}
+ for(const k of t?.keys||[]){const node=document.createElement('button');node.className='key';node.textContent=k.frame+': '+k.value;node.onclick=()=>{selectedKey={scene:s.id,target,frame:k.frame};setFrame(k.frame);$('track-value').value=k.value;$('easing').value=k.easing;};$('keys').append(node);}
 }
 async function preview(){
  if(previewPending){dropped++;$('drops').textContent=dropped+' superseded frames';return;}
@@ -82,6 +83,12 @@ $('import').onclick=async()=>{try{const file=$('import-file').files[0];if(!file)
 $('add-dataset').onclick=()=>{const d=doc.datasets.find(d=>d.id===$('dataset-select').value);if(!d)return;const id=prompt('New layer ID',d.id+'-layer');if(id)editScene(s=>s.layers.push({id,type:'geometry',dataset:d.id,role:d.role,source_ids:d.source_ids,status:d.role==='illustrative'?'illustrative':'unknown'}));};
 $('track-target').onchange=refreshKeys;$('key').onclick=()=>editScene(s=>setKey(s,$('track-target').value,Number($('track-value').value),$('easing').value));
 $('delete-key').onclick=()=>editScene(s=>{const t=s.tracks.find(t=>t.target===$('track-target').value);if(t){t.keys=t.keys.filter(k=>k.frame!==frame);s.tracks=s.tracks.filter(k=>k.keys.length);}});
+$('move-key').onclick=()=>{if(!selectedKey||selectedKey.scene!==scene().id){message('Select a key on this scene first');return;}const target=selectedKey.target,old=selectedKey.frame;editScene(s=>{const t=s.tracks.find(t=>t.target===target);const key=t?.keys.find(k=>k.frame===old);if(!key)throw Error('Selected key no longer exists');if(t.keys.some(k=>k.frame===frame&&k.frame!==old))throw Error('Target frame already has a key');key.frame=frame;t.keys.sort((a,b)=>a.frame-b.frame);if(['camera.center_lon','camera.center_lat'].includes(target)){const other=s.tracks.find(t=>t.target===(target==='camera.center_lon'?'camera.center_lat':'camera.center_lon'));if(other){const paired=other.keys.find(k=>k.frame===old);if(paired){paired.frame=frame;other.keys.sort((a,b)=>a.frame-b.frame);}}}});selectedKey=null;};
+$('split-scene').onclick=()=>{const s=scene();if(frame<=s.start_frame||frame>=s.end_frame){message('Choose a frame inside the scene');return;}if(s.tracks.length||s.snapshot_fade_frames){message('Split requires a static scene; use the validated project editor to author explicit animation cuts');return;}const id=prompt('New scene ID',s.id+'-next');if(!id)return;edit(p=>{const i=p.scenes.findIndex(x=>x.id===s.id),left=p.scenes[i],right=clone(left);right.id=id;right.start_frame=frame;left.end_frame=frame;
+ for(const [part,start,end] of [[left,left.start_frame,frame],[right,frame,right.end_frame]]){part.snapshot_fade_frames=0;part.tracks=part.tracks.map(t=>({...t,keys:t.keys.filter(k=>start<=k.frame&&k.frame<end)})).filter(t=>t.keys.length);part.overlays=part.overlays.filter(o=>o.start_frame<end&&o.end_frame>start).map(o=>({...o,start_frame:Math.max(o.start_frame,start),end_frame:Math.min(o.end_frame,end)}));}p.scenes.splice(i,1,left,right);});};
+$('add-event').onclick=()=>{const id=prompt('Unique event ID');const y=prompt('Astronomical year',String(scene().year));const title=prompt('Event title');const source=prompt('Existing source ID',doc.sources[0]?.id);const status=prompt('Status: documented, approximate, disputed, illustrative, unknown','illustrative');if(id&&y!==null&&title&&source&&status)editScene(s=>s.events.push({id,year:Number(y),title,source_ids:[source],status,coordinates:picked?[picked.longitude,picked.latitude]:null}));};
+function addOverlay(type){const id=prompt('Unique overlay ID',type+'-'+frame);const value=prompt('Overlay text');const end=prompt('Exclusive end frame',String(scene().end_frame));if(id&&value&&end)editScene(s=>s.overlays.push({id,type,text:value,start_frame:frame,end_frame:Number(end)}));}
+$('add-caption').onclick=()=>addOverlay('caption');$('add-title').onclick=()=>addOverlay('title');
 $('scrub').oninput=()=>setFrame(Number($('scrub').value));$('previous').onclick=()=>setFrame(frame-1);$('next').onclick=()=>setFrame(frame+1);
 let timer=null,startTime=0,startFrame=0;
 function toggle(){play=!play;$('play').textContent=play?'Pause':'Play';if(play){startTime=performance.now();startFrame=frame;timer=setInterval(()=>{const f=startFrame+Math.floor((performance.now()-startTime)*doc.settings.fps/1000);if(f>=doc.settings.frames){toggle();setFrame(doc.settings.frames-1);}else if(f!==frame)setFrame(f);},80);}else{clearInterval(timer);}}

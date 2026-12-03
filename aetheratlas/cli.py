@@ -126,7 +126,9 @@ def execute(args):
             emit(s.metadata)
         else:
             atomic_write(args.out,render_frame(s.display,args.format),overwrite=args.overwrite)
-            emit({"output":str(args.out),**s.metadata})
+            sidecar=args.out.with_suffix(args.out.suffix+".json")
+            atomic_write(sidecar,canonical(s.metadata),overwrite=args.overwrite)
+            emit({"output":str(args.out),"metadata":str(sidecar),**s.metadata})
     elif cmd=="video":
         def report(done,total):
             if done==total or done%24==0:

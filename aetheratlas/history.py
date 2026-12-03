@@ -98,3 +98,19 @@ def camera_center(scene,frame):
     x,y=at(i)
     X,Y=at(i+1)
     return (x+(X-x)*u,y+(Y-y)*u)
+
+def snapshot_transition(scene,frame):
+    """Visual-only blend of two exact snapshots; no interpolated geography."""
+    track=next((t for t in scene.tracks if t.target=="history.year"),None)
+    if track is None or not scene.snapshot_fade_frames:
+        return None
+    keys=track.keys
+    i=bisect_right([k.frame for k in keys],frame)-1
+    if i<=0 or keys[i].value==keys[i-1].value:
+        return None
+    start=keys[i].frame
+    if frame>=start+scene.snapshot_fade_frames:
+        return None
+    return {"from_year":int(keys[i-1].value),"to_year":int(keys[i].value),
+            "start_frame":start,"end_frame":start+scene.snapshot_fade_frames,
+            "progress":(frame-start)/scene.snapshot_fade_frames}

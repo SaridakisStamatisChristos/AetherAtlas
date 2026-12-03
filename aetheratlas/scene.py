@@ -11,7 +11,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .geo import Camera, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
-from .history import active, camera_center, class_index, equal_bins, state, symbol_radius, year_text
+from .history import active, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
 
@@ -134,6 +134,8 @@ class Atlas:
         warnings=[]
         map_ids=[]
         selected_versions=[]
+        transition=snapshot_transition(scene,frame)
+        active_events=[]
         swatches=[]
         # Geographic graticule: real lon/lat lines, transformed and clipped.
         w,s,e,n=scene.map.extent
@@ -153,7 +155,8 @@ class Atlas:
                 if not q.is_empty:
                     plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
 
-        def draw_geom(g,fill,stroke,layerid,featureid,label="",hatched=False,priority=0):
+        def draw_geom(g,fill,stroke,layerid,featureid,label="",hatched=False,priority=0,alpha=1.0,selectable=True):
+            group_start=len(plate)
             q=camera.geometry(g).intersection(clip)
             if q.is_empty:
                 return
@@ -172,8 +175,11 @@ class Atlas:
                             hatch=LineString([(a,v-a),(c,v-c)]).intersection(piece)
                             if not hatch.is_empty:
                                 plate.append(path(geometry_path(hatch),stroke=stroke,sw=.65*k,opacity=".55"))
-                picks.append(Pick(layerid,featureid,piece))
-            if label and not q.is_empty:
+                if selectable:
+                    picks.append(Pick(layerid,featureid,piece))
+            if alpha!=1.0:
+                plate[group_start:]=[f'<g opacity="{num(alpha)}">'+"".join(plate[group_start:])+"</g>"]
+            if label and not q.is_empty and alpha>=.5:
                 anchor=q.representative_point()
                 label_candidates.append((priority,layerid+"/"+featureid,anchor.x,anchor.y,label))
 
@@ -213,6 +219,18 @@ class Atlas:
                         draw_geom(g,color,theme.coast,layer.id,fid,label,missing or (theme.texture=="engrave"),1)
             elif layer.type in ("territory","claim"):
                 versions=active(layer.versions,year)
+                if transition:
+                    for ghost in active(layer.versions,transition["from_year"]):
+                        if any(ghost.version_id==x.version_id for x in versions):
+                            continue
+                        statuses.add(ghost.status)
+                        add_dataset_sources(ghost.dataset)
+                        source_ids.update(ghost.source_ids)
+                        geoms=next(gs for fid,_,gs in self.projected(ghost.dataset,kind,meridian,tolerance) if fid==ghost.feature_id)
+                        for g in geoms:
+                            draw_geom(g,theme.palette[1],theme.accent,layer.id,ghost.version_id,"",
+                                      ghost.status in QUALIFIED or layer.type=="claim",3,
+                                      alpha=1-transition["progress"],selectable=False)
                 if not versions:
                     warnings.append(f"{layer.id}: no known snapshot at {year_text(year)}")
                     statuses.add("unknown")
@@ -222,9 +240,11 @@ class Atlas:
                     add_dataset_sources(version.dataset)
                     source_ids.update(version.source_ids)
                     geoms=next(gs for fid,_,gs in self.projected(version.dataset,kind,meridian,tolerance) if fid==version.feature_id)
+                    unchanged=transition and any(v.version_id==version.version_id for v in active(layer.versions,transition["from_year"]))
+                    alpha=transition["progress"] if transition and not unchanged else 1.0
                     for g in geoms:
                         draw_geom(g,theme.palette[1],theme.accent,layer.id,version.version_id,version.entity_id,
-                                  version.status in QUALIFIED or layer.type=="claim",3)
+                                  version.status in QUALIFIED or layer.type=="claim",3,alpha=alpha,selectable=alpha>0)
             elif layer.type=="route":
                 statuses.add(layer.status)
                 route,dist=route_progress(layer.route,tracks.get(layer.id+".progress",layer.progress),layer.mode)
@@ -267,6 +287,21 @@ class Atlas:
                         if marker.label:
                             label_candidates.append((marker.priority+10,layer.id+"/"+marker.id,x,y,marker.label))
 
+        for event in scene.events:
+            if event.year!=year:
+                continue
+            active_events.append(event.model_dump(mode="json"))
+            source_ids.update(event.source_ids)
+            statuses.add(event.status)
+            if event.coordinates:
+                for pp in project_geometry(Point(event.coordinates),kind,meridian,tolerance):
+                    x,y=camera.forward(pp.x,pp.y)
+                    if x0+9*k<=x<=x1-9*k and y0+9*k<=y<=y1-9*k:
+                        plate.append(circle(x,y,8*k,"none",theme.accent,1.5*k))
+                        plate.append(circle(x,y,3*k,theme.accent,theme.paper,.8*k))
+                        picks.append(Pick("event",event.id,Point(x,y).buffer(8*k)))
+                        label_candidates.append((30,"event/"+event.id,x,y,event.title))
+
         # Deterministic collision placement with viewport safety and diagnostics.
         occupied=[]
         hidden=[]
@@ -299,7 +334,8 @@ class Atlas:
         for overlay in scene.overlays:
             if overlay.start_frame<=frame<overlay.end_frame:
                 source_ids.update(overlay.source_ids)
-        eyebrow="AETHER ATLAS  /  "+("HISTORICAL GEOGRAPHY" if any(l.type in ("territory","claim") for l in scene.layers) else "GEOGRAPHIC STUDY")
+        is_historical=bool(scene.events) or any(l.type in ("territory","claim") for l in scene.layers) or "history.year" in tracks
+        eyebrow="AETHER ATLAS  /  "+("HISTORICAL GEOGRAPHY" if is_historical else "GEOGRAPHIC STUDY")
         surface.append(text(x0,height*.065,eyebrow,9*k,theme.accent,"sans"))
         title,ts=fit_text(title,34*k,(x1-x0)*.96,theme.font,12*k)
         surface.append(text(x0,height*.135,title,ts,theme.ink,theme.font))
@@ -310,6 +346,8 @@ class Atlas:
             qualification="MODERN LAND · "+qualification
         if any(l.type=="claim" and l.visible for l in scene.layers):
             qualification+=" · HATCHED CLAIMS"
+        if transition:
+            qualification+=" · SNAPSHOT TRANSITION"
         qualifier,qs=fit_text(qualification,10*k,x1-x0,"sans",8*k)
         surface.append(text(x0,height*.86,qualifier,qs,theme.accent))
         legend=" • ".join(legends) or " • ".join(map_ids) or "Authored map plate"
@@ -332,12 +370,14 @@ class Atlas:
         else:
             surface.append(text(x0,height*.885,legend,ls,theme.ink))
         caption=next((o.text for o in scene.overlays if o.type in ("caption","source-card") and o.start_frame<=frame<o.end_frame),"")
+        if active_events:
+            caption=" · ".join(e["title"]+" ("+year_text(e["year"])+")" for e in active_events)
         if caption and not swatches:
             caption,cs=fit_text(caption,10*k,x1-x0,"sans",8*k)
             surface.append(text(x0,height*.909,caption,cs,theme.ink))
         elif caption:
             warnings.append("caption text retained in metadata/SRT; thematic legend has priority")
-        year_label=year_text(year) if any(l.type in ("territory","claim") for l in scene.layers) else "CRS84"
+        year_label=year_text(year) if is_historical else "CRS84"
         footer=f"{scene.map.projection.upper()}  /  {year_label}  /  FRAME {frame+1:04d} OF {settings.frames:04d}"
         surface.append(text(x0,height*.93,footer,9*k,theme.muted))
         credits="Sources: "+"; ".join(self.sources[s].title for s in sorted(source_ids))
@@ -351,7 +391,8 @@ class Atlas:
             surface.append(text(x1,height*.065,"PLATE "+scene.id.upper(),9*k,theme.muted,anchor="end"))
         metadata={"project":p.id,"frame":frame,"scene":scene.id,"year":year,"year_label":year_text(year),
                   "source_ids":sorted(source_ids),"sources":[self.sources[s].model_dump(mode="json") for s in sorted(source_ids)],
-                  "statuses":sorted(statuses),"selected_versions":selected_versions,"classification_legend":swatches,
+                  "statuses":sorted(statuses),"selected_versions":selected_versions,"transition_artwork":transition,
+                  "active_events":active_events,"classification_legend":swatches,
                   "caption":caption,"hidden_labels":hidden,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,

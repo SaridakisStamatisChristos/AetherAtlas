@@ -333,12 +333,30 @@ class Overlay(StrictModel):
     source_ids: list[Slug] = Field(default_factory=list)
 
 
+class Event(StrictModel):
+    id: Slug
+    year: int
+    title: str = Field(min_length=1,max_length=160)
+    status: Status
+    source_ids: list[Slug] = Field(min_length=1)
+    coordinates: list[Number] | None = None
+    notes: str = Field(default="",max_length=1000)
+
+    @model_validator(mode="after")
+    def location(self):
+        if self.coordinates is not None:
+            position(self.coordinates)
+        return self
+
+
 class Scene(StrictModel):
     id: Slug
     start_frame: int = Field(ge=0)
     end_frame: int = Field(gt=0)
     map: MapSpec
     year: int = 1
+    events: list[Event] = Field(default_factory=list,max_length=1000)
+    snapshot_fade_frames: int = Field(default=0,ge=0,le=300)
     layers: list[Layer] = Field(max_length=1000)
     tracks: list[Track] = Field(default_factory=list, max_length=1000)
     overlays: list[Overlay] = Field(default_factory=list, max_length=1000)
@@ -352,6 +370,16 @@ class Scene(StrictModel):
             fail("duplicate layer or overlay id")
         if len({t.target for t in self.tracks}) != len(self.tracks):
             fail("duplicate track target")
+        if len({e.id for e in self.events})!=len(self.events):
+            fail("duplicate event id")
+        year_track=next((t for t in self.tracks if t.target=="history.year"),None)
+        if self.snapshot_fade_frames:
+            if year_track is None or not any(l.type in ("territory","claim") for l in self.layers):
+                fail("snapshot fade requires a discrete history track and historical geometry")
+            if any(b.frame-a.frame<self.snapshot_fade_frames for a,b in zip(year_track.keys,year_track.keys[1:])):
+                fail("snapshot transitions overlap")
+            if year_track.keys[-1].frame+self.snapshot_fade_frames>self.end_frame:
+                fail("snapshot transition exceeds scene end")
         routes = {f"{layer.id}.progress" for layer in self.layers if layer.type == "route"}
         targets = routes | {"camera.zoom", "camera.rotation", "camera.center_lon", "camera.center_lat", "history.year"}
         for track in self.tracks:
@@ -430,6 +458,8 @@ class Project(StrictModel):
                         fail("illustrative geometry cannot become historical evidence")
             for overlay in scene.overlays:
                 source_refs(overlay.source_ids)
+            for event in scene.events:
+                source_refs(event.source_ids)
         if end != self.settings.frames:
             fail("scene partition does not match film length")
         return self
