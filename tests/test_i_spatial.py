@@ -25,3 +25,13 @@ def test_wgs84_reference():
     assert r[0]["length_m"]==pytest.approx(111319.490793,abs=.01)
     assert r[1]["area_m2"]==pytest.approx(12308778361.47,rel=1e-8)
     with pytest.raises(AtlasError,match="planar"):spatial_join(s,s)
+
+
+def test_projected_metres_not_geographic_degrees():
+    large=poly(100000.,200000.,200000.,300000.)
+    assert measure(vs([f("area",large)]))["rows"][0]["area_m2"]==1e10
+    with pytest.raises(ValueError,match="CRS84"):
+        vs([f("area",large)],"OGC:CRS84")
+    for bad in ([18000000.,0.],[0.,8000000.],[True,1.],[0.,0.,1.]):
+        with pytest.raises(ValueError):
+            vs([f("bad",{"type":"Point","coordinates":bad})])

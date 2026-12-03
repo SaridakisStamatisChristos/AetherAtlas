@@ -15,20 +15,23 @@ MAX_PAIRS=100000
 XMAX=17367530.45
 YMAX=7324184.56
 
+def projected_vertex_count(v,depth=0):
+    if not isinstance(v,list) or not v or depth>4:
+        fail("empty, malformed or overnested projected coordinates")
+    if type(v[0]) in (int,float):
+        if len(v)!=2 or any(type(x) not in (int,float) or not math.isfinite(x) for x in v) or abs(v[0])>XMAX or abs(v[1])>YMAX:
+            fail("projected position outside EPSG:6933 bounds")
+        return 1
+    total=0
+    for child in v:
+        total+=projected_vertex_count(child,depth+1)
+        if total>20000: fail("projected geometry vertex limit")
+    return total
+
 def planar_shape(raw):
     if not isinstance(raw,dict) or set(raw)!={"type","coordinates"} or raw["type"] not in ("Point","MultiPoint","LineString","MultiLineString","Polygon","MultiPolygon"):
         fail("unsupported projected geometry")
-    if vertex_count(raw["coordinates"])>20000:
-        fail("geometry vertex limit")
-    def check(v):
-        if not isinstance(v,list) or not v:
-            fail("empty or malformed projected coordinates")
-        if isinstance(v[0],(int,float)) and not isinstance(v[0],bool):
-            if len(v)!=2 or any(type(x) not in (int,float) or not math.isfinite(x) for x in v) or abs(v[0])>XMAX or abs(v[1])>YMAX:
-                fail("projected position outside EPSG:6933 bounds")
-        else:
-            for x in v: check(x)
-    check(raw["coordinates"])
+    projected_vertex_count(raw["coordinates"])
     def ring(r):
         if len(r)<4 or r[0]!=r[-1]: fail("unclosed projected ring")
     if raw["type"]=="Polygon":
@@ -55,7 +58,7 @@ class VectorSet(StrictModel):
         total=0
         for f in self.features:
             if not isinstance(f.geometry.get("coordinates"),list): fail("geometry coordinates required")
-            total+=vertex_count(f.geometry["coordinates"])
+            total+=(vertex_count(f.geometry["coordinates"]) if self.crs=="OGC:CRS84" else projected_vertex_count(f.geometry["coordinates"]))
             if total>MAX_VERTICES: fail("vector vertex budget")
             self.shape(f)
         return self
