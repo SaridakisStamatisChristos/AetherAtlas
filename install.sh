@@ -6,5 +6,5 @@ if ! command -v python3.11 >/dev/null; then
 fi
 echo "Ubuntu prerequisites: sudo apt-get install libegl1 libgl1 ffmpeg"
 python3.11 -m venv .venv
-.venv/bin/python -m pip install .
+.venv/bin/python -m pip install -c requirements-lock.txt .
 .venv/bin/python -m aetheratlas.cli doctor

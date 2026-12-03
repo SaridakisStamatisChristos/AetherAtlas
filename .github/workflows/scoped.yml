@@ -5,7 +5,8 @@ on:
     paths:
       - 'aetheratlas/**'
       - 'tests/**'
-      - 'tools/render_gallery.py'
+      - 'tools/**'
+      - 'requirements-lock.txt'
       - 'pyproject.toml'
       - '.github/workflows/scoped.yml'
   workflow_dispatch:
@@ -20,7 +21,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 ffmpeg
-      - run: python -m pip install -e '.[dev]'
+      - run: python -m pip install -c requirements-lock.txt -e '.[dev]'
       - run: python -m pytest -q tests
       - run: python tools/render_gallery.py
       - run: python tools/write_schemas.py
