@@ -133,3 +133,17 @@ For an existing workspace: `aetheratlas history init WORKSPACE` or `aetheratlas 
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 Modern Natural Earth land is a physical reference, not historical/political boundary evidence. Historical claims require sources. Synthetic examples are explicitly illustrative. Original project code has no new redistribution license granted; bundled third-party licenses remain intact.
+
+## Campaign I — quantitative geographic lab
+
+A separate CPU-only analysis document supports explicit WGS84 geodesic measures, EPSG:6933 planar spatial joins and overlays, rate/denominator transformations and fixed classes, civilian directed OD observations, analytically integrated Gaussian density and linked map/chart/table views. Missing data stays missing; no automatic navigation or inferred historical geography.
+
+```bash
+aetheratlas analysis demo quantitative-study
+aetheratlas preview quantitative-study
+# Open Analysis lab in the local browser.
+aetheratlas analysis query quantitative-study
+aetheratlas analysis view quantitative-study --out quantitative-evidence
+```
+
+Use `analysis init WORKSPACE FILE.json` for sourced inputs, `analysis inspect WORKSPACE` for its revision, and `analysis edit WORKSPACE FILE.json --revision REVISION` for validated edits. The optional `--query` JSON selects time, comparison time, visible regions and selected region. Exports include current/comparison/series CSV, report, exact input, SVG/PNG and hash manifest. See [Campaign I](docs/CAMPAIGN-I.md) and generated analysis schemas. Synthetic examples are explicitly illustrative. The existing film and historical lab are not modified.
