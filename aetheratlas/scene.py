@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections import OrderedDict
 from threading import RLock
 
-from shapely import get_num_coordinates
+from shapely import get_num_coordinates, coverage_is_valid
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
@@ -102,6 +102,10 @@ class Atlas:
                     fail("projected dataset exceeds the bounded vertex budget")
                 result.append((f.id,f.label,geoms))
             result=tuple(result)
+            if any(f.partition for f in self.data[dataset].values()):
+                cells=[g for _,_,geoms in result for g in geoms]
+                if cells and not coverage_is_valid(cells):
+                    fail("declared partition lost shared-edge topology under projection")
             while self._projection_cache and (len(self._projection_cache)>=4 or weight+sum(x[1] for x in self._projection_cache.values())>MAX_VERTICES):
                 self._projection_cache.popitem(last=False)
             self._projection_cache[key]=(result,weight)
@@ -214,7 +218,7 @@ class Atlas:
                     legends.append(f"{layer.label or layer.id} • {layer.unit}")
                     for j,(lo,hi) in enumerate(zip(bins,bins[1:])):
                         color=theme.palette[round(j*(len(theme.palette)-1)/max(1,len(bins)-2))]
-                        swatches.append((color,f"{lo:.3g}–{hi:.3g}"+("]" if j==len(bins)-2 else ")")))
+                        swatches.append((color,f"[{lo:.3g}–{hi:.3g}"+("]" if j==len(bins)-2 else ")")))
                     swatches.append((None,"No data"))
                 else:
                     role=self.datasets[layer.dataset].role
@@ -331,6 +335,8 @@ class Atlas:
         # Deterministic collision placement with viewport safety and diagnostics.
         occupied=[]
         hidden=[]
+        duplicate_labels=[]
+        placed_labels=[]
         cartography=[]
         # Ground distance at the chosen location, not visual-pixel distance.
         try:
@@ -340,7 +346,7 @@ class Atlas:
             b=inverse_xy(*camera.inverse(bx+length,by),kind,meridian)
             _,_,dist=GEOD.inv(*a,*b)
             if math.isfinite(dist) and dist>0:
-                value=f"≈ {dist/1000:,.0f} km" if dist>=1000 else f"≈ {dist:,.0f} m"
+                value=f"Approx. {dist/1000:,.0f} km" if dist>=1000 else f"Approx. {dist:,.0f} m"
                 occupied.append((bx-5*k,by-17*k,bx+length+5*k,by+9*k))
                 cartography.extend([rect(bx-5*k,by-17*k,length+10*k,26*k,theme.paper,opacity=".88"),
                                     line(bx,by,bx+length,by,theme.ink,1.3*k),
@@ -350,6 +356,9 @@ class Atlas:
         except (ValueError,RuntimeError):
             pass
         for priority,fid,x,y,label in sorted(label_candidates,key=lambda a:(-a[0],a[1],a[2],a[3])):
+            if any(label==old_label and math.hypot(x-old_x,y-old_y)<=2*k for old_label,old_x,old_y in placed_labels):
+                duplicate_labels.append(fid)
+                continue
             size=11*k
             if not font_supported(label,theme.font):
                 warnings.append(f"{fid}: glyph fallback")
@@ -364,6 +373,7 @@ class Atlas:
                 occupied.append(bound)
                 plate.append(rect(bound[0],bound[1],bound[2]-bound[0],bound[3]-bound[1],theme.paper,opacity=".91",rx=num(2*k)))
                 plate.append(text(xx,yy,label,size,theme.ink,theme.font))
+                placed_labels.append((label,x,y))
                 placed=True
                 break
             if not placed:
@@ -451,7 +461,7 @@ class Atlas:
                   "statuses":sorted(statuses),"selected_versions":selected_versions,"transition_artwork":transition,
                   "active_events":active_events,"classification_legend":swatches,
                   "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
-                  "caption":caption,"hidden_labels":hidden,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
+                  "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,

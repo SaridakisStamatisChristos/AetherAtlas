@@ -1,6 +1,7 @@
 """Typed Python facade for the same core used by CLI and studio."""
 from pathlib import Path
 from typing import Any, Literal
+from .geo import ellipsoidal_area as _area
 from .project import Project, load_project as _load
 from .scene import Atlas, CompiledScene
 from .render import render_frame as _render
@@ -24,3 +25,8 @@ def render_frame(scene: CompiledScene,format: Format="png") -> bytes:
 
 def render_video(path: str | Path,profile: Profile="draft",*,resume: bool=False,overwrite: bool=False,cancel: Cancellation | None=None) -> tuple[Path,dict[str, Any]]:
     return _video(path,profile,resume=resume,overwrite=overwrite,cancel=cancel)
+
+
+def ellipsoidal_area(geojson_geometry: dict[str, Any]) -> float:
+    """WGS84 geodesic area in square metres; reject ambiguous large polygons."""
+    return _area(geojson_geometry)

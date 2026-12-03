@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from pyproj import Geod, Transformer, network
-from shapely import affinity, make_valid
+from shapely import affinity, make_valid, coverage_is_valid
 from shapely.geometry import Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, box
-from shapely.ops import transform
+from shapely.ops import transform, unary_union
+from shapely.geometry.polygon import orient
 from shapely.validation import explain_validity
 
 from .project import AtlasError, MAX_DATA, MAX_FEATURES, MAX_VERTICES, fail, local_path, read_json, git_blob, sha, canonical
@@ -208,7 +209,15 @@ def projected_coords(coords,proj,tolerance):
         edge(a,mid,pa,mids[1],depth+1)
         edge(mid,b,mids[1],pb,depth+1)
     for a,b in zip(coords,coords[1:]):
-        edge(a,b,proj(*a,errcheck=True),proj(*b,errcheck=True),0)
+        # A shared edge must produce identical floating-point samples in either
+        # orientation, not merely mathematically equivalent subdivisions.
+        start=len(result)
+        if tuple(a)<=tuple(b):
+            edge(a,b,proj(*a,errcheck=True),proj(*b,errcheck=True),0)
+        else:
+            edge(b,a,proj(*b,errcheck=True),proj(*a,errcheck=True),0)
+            forward=result[start:]+[proj(*a,errcheck=True)]
+            result[start:]=list(reversed(forward))[:-1]
     if coords:
         result.append(proj(*coords[-1],errcheck=True))
     return result
@@ -236,6 +245,7 @@ class Feature:
     id: str
     label: str
     geometry: object
+    partition: bool = False
 
 
 def vertex_count(coords,depth=0):
@@ -292,7 +302,53 @@ def load_features(path, *, bundled=False, repairs=None):
         if record and repairs is not None:
             repairs.append(dict(record,feature_id=fid))
         result[fid]=Feature(fid,str(properties.get("name",properties.get("NAME","")))[:160],geom)
+    # RFC 7946 permits foreign members. Explicit opt-in; incomplete ordinary
+    # source datasets are not falsely held to a complete partition contract.
+    declaration=data.get("atlas_topology")
+    if declaration is not None:
+        if not isinstance(declaration,dict) or set(declaration)!={"type","footprint"} or declaration["type"]!="partition":
+            fail("atlas_topology requires type=partition and an explicit footprint geometry")
+        raw=declaration["footprint"]
+        if not isinstance(raw,dict):
+            fail("partition footprint must be a GeoJSON geometry")
+        count+=vertex_count(raw.get("coordinates"))
+        if count>MAX_VERTICES:
+            fail("partition footprint exceeds vertex budget")
+        footprint=geometry(raw)
+        if footprint.geom_type not in ("Polygon","MultiPolygon"):
+            fail("partition footprint must be polygonal")
+        if not result or any(f.geometry.geom_type not in ("Polygon","MultiPolygon") for f in result.values()):
+            fail("declared partition requires polygon features")
+        cells=[piece for f in result.values() for piece in seam_parts(f.geometry)]
+        if not cells or not coverage_is_valid(cells):
+            fail("declared partition has overlapping or nonmatching shared edges")
+        target=unary_union(list(seam_parts(footprint)))
+        if not unary_union(cells).equals(target):
+            fail("declared partition has gaps or geometry outside its footprint")
+        result={fid:replace(f,partition=True) for fid,f in result.items()}
     return result,count
+
+
+def ellipsoidal_area(raw):
+    """Unsigned WGS84 geodesic polygon area in m², including holes.
+
+    Each component must be a valid, non-polar polygon spanning <180° in its
+    unwrapped longitude domain. This deliberately rejects ambiguous large
+    regions rather than returning a signed complement.
+    """
+    g=geometry(raw)
+    if g.geom_type not in ("Polygon","MultiPolygon"):
+        fail("ellipsoidal area requires polygon geometry")
+    total=0.
+    for p in parts(g):
+        west,south,east,north=p.bounds
+        if east-west>=180 or south<=-90 or north>=90:
+            fail("ellipsoidal area of large or pole-touching polygon requires an explicit smaller partition")
+        value,_=GEOD.geometry_area_perimeter(orient(p,sign=1.0))
+        if not math.isfinite(value) or value<0:
+            fail("unsupported signed ellipsoidal area")
+        total+=value
+    return total
 
 
 def datasets_for(root,project,repairs=None):
@@ -309,6 +365,8 @@ def datasets_for(root,project,repairs=None):
             for v in l.versions:
                 if v.feature_id not in data[v.dataset]:
                     fail(f"missing historical feature {v.feature_id}")
+                if data[v.dataset][v.feature_id].geometry.geom_type not in ("Polygon","MultiPolygon"):
+                    fail("historical territory or claim requires polygonal geometry")
             if l.type=="choropleth" and any(v.feature_id not in data[l.dataset] for v in l.values):
                 fail("unmatched choropleth feature id")
     return data
