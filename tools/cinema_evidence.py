@@ -20,9 +20,20 @@ def peak_rss():
     class Counters(ctypes.Structure):
         _fields_=[("cb",wintypes.DWORD),("PageFaultCount",wintypes.DWORD)]+[(k,ctypes.c_size_t) for k in ("PeakWorkingSetSize","WorkingSetSize","QuotaPeakPagedPoolUsage","QuotaPagedPoolUsage","QuotaPeakNonPagedPoolUsage","QuotaNonPagedPoolUsage","PagefileUsage","PeakPagefileUsage")]
     c=Counters();c.cb=ctypes.sizeof(c)
-    ctypes.windll.kernel32.GetCurrentProcess.restype=wintypes.HANDLE
-    if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(),ctypes.byref(c),c.cb):raise OSError("GetProcessMemoryInfo failed")
-    return int(c.PeakWorkingSetSize)
+    # HANDLE is pointer-sized, including the pseudo-handle returned by
+    # GetCurrentProcess. Default ctypes int conversion overflows on x64.
+    current=ctypes.WinDLL("kernel32",use_last_error=True).GetCurrentProcess
+    current.argtypes=[]
+    current.restype=wintypes.HANDLE
+    info=ctypes.WinDLL("psapi",use_last_error=True).GetProcessMemoryInfo
+    info.argtypes=[wintypes.HANDLE,ctypes.POINTER(Counters),wintypes.DWORD]
+    info.restype=wintypes.BOOL
+    if not info(current(),ctypes.byref(c),c.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    peak=int(c.PeakWorkingSetSize)
+    if peak<=0 or peak<int(c.WorkingSetSize):
+        raise RuntimeError("invalid Windows peak working set")
+    return peak
 
 def still(cinema,frame,profile,out,transparent=False):
     d,m=cinema.compile(frame,profile,transparent=transparent)
