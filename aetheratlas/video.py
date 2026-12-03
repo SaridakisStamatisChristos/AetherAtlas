@@ -173,8 +173,8 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
     log=target.with_suffix(".log")
     part.unlink(missing_ok=True)
     args=[ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-y","-f","image2pipe","-vcodec","png","-framerate",str(fps),"-i","pipe:0",
-          "-an","-c:v","libx264","-preset","fast","-crf","20","-vf","scale=out_color_matrix=bt709",
-          "-pix_fmt","yuv420p","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-threads","2",str(part)]
+          "-an","-c:v","libx264","-preset","fast","-crf","20","-vf","scale=out_color_matrix=bt709,format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+          "-pix_fmt","yuv420p","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-color_range","tv","-threads","2",str(part)]
     with log.open("wb") as errors:
         proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=errors)
         cancel.attach(proc)
@@ -192,7 +192,10 @@ def encode_chunk(atlas,start,end,profile,width,height,fps,target,cancel,progress
             raise AtlasError(f"FFmpeg pipe failed: {exc}; see {log.name}") from exc
         finally:
             if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
             if proc.poll() is None:
                 proc.terminate()
                 try:
