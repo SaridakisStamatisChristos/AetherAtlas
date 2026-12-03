@@ -24,6 +24,10 @@ jobs:
       - run: python -m pytest -q tests
       - run: python tools/render_gallery.py
       - run: python tools/write_schemas.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_smoke.py
+      - run: python tools/release_evidence.py
+      - run: python tools/emit_contract_files.py
       - name: Archive exact source for supplemental local verification
         if: always()
         run: |
@@ -42,4 +46,9 @@ jobs:
             verification-output/source.zip
             verification-output/wheels/*.whl
             schemas/*.json
+            verification-output/sample-media/
+            verification-output/benchmark.json
+            verification-output/browser-parity.txt
+            verification-output/browser-server.log
+            verification-output/mediterranean-workspace.zip
           if-no-files-found: warn

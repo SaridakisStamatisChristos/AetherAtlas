@@ -32,6 +32,8 @@ def memory_bytes():
     c=Counters()
     c.cb=ctypes.sizeof(c)
     ctypes.windll.kernel32.GetCurrentProcess.restype=wintypes.HANDLE
+    ctypes.windll.psapi.GetProcessMemoryInfo.argtypes=[wintypes.HANDLE,ctypes.POINTER(Counters),wintypes.DWORD]
+    ctypes.windll.psapi.GetProcessMemoryInfo.restype=wintypes.BOOL
     if not ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(),ctypes.byref(c),c.cb):
         raise OSError("GetProcessMemoryInfo failed")
     return int(c.PeakWorkingSetSize)
