@@ -104,9 +104,9 @@ def snapshot_transition(scene,frame):
     track=next((t for t in scene.tracks if t.target=="history.year"),None)
     if track is None or not scene.snapshot_fade_frames:
         return None
-    keys=track.keys
+    keys=[k for i,k in enumerate(track.keys) if i==0 or k.value!=track.keys[i-1].value]
     i=bisect_right([k.frame for k in keys],frame)-1
-    if i<=0 or keys[i].value==keys[i-1].value:
+    if i<=0:
         return None
     start=keys[i].frame
     if frame>=start+scene.snapshot_fade_frames:

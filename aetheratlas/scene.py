@@ -177,6 +177,7 @@ class Atlas:
         transition=snapshot_transition(scene,frame)
         active_events=[]
         swatches=[]
+        symbols=[]
         # Geographic graticule: real lon/lat lines, transformed and clipped.
         w,s,e,n=scene.map.extent
         interval=30 if e-w>100 else 10 if e-w>45 else 5 if e-w>15 else 2
@@ -202,7 +203,7 @@ class Atlas:
                 label=f"{abs(v)}°"+(suffix if v else "")
                 grid_labels.append((axis,x,y,label))
         claim_keys=sorted({(l.id,v.claim_group or v.entity_id,v.status) for l in scene.layers if l.type=="claim" for v in l.versions})
-        claim_styles={key:(theme.palette[i%len(theme.palette)],1 if i//len(theme.palette)%2==0 else -1,5+2*(i//(2*len(theme.palette))%3))
+        claim_styles={key:(theme.palette[i%len(theme.palette)],1 if i%2==0 else -1,5+2*(i//2%3))
                       for i,key in enumerate(claim_keys)}
         claim_legend={}
         if len(claim_keys)>len(theme.palette)*6:
@@ -221,7 +222,7 @@ class Atlas:
                     plate.append(circle(piece.x,piece.y,3*k,stroke,theme.paper,.8*k))
                 else:
                     d=geometry_path(piece)
-                    plate.append(path(d,fill if piece.geom_type=="Polygon" else "none",stroke,.8*k))
+                    plate.append(path(d,fill if piece.geom_type=="Polygon" else "none",stroke,.8*k,**({"fill_opacity":".28"} if hatch_style else {})))
                     if hatched and piece.geom_type=="Polygon":
                         # Actual intersection of diagonal hatch segments, not fake geometry.
                         a,b,c,d2=piece.bounds
@@ -349,7 +350,8 @@ class Atlas:
             elif layer.type in ("points","symbols"):
                 statuses.add(layer.status)
                 if layer.type=="symbols":
-                    legends.append(f"{layer.label or layer.id} • circle area proportional • {layer.unit} • max {layer.max_value:g}; null omitted")
+                    legends.append(f"{layer.label or layer.id} • proportional area • {layer.unit} • miniature key; null omitted")
+                    symbols.append({"layer":layer.id,"unit":layer.unit,"maximum":layer.max_value,"samples":[layer.max_value/4,layer.max_value]})
                 for marker in layer.points:
                     for pp in project_geometry(Point(marker.coordinates),kind,meridian):
                         x,y=camera.forward(pp.x,pp.y)
@@ -497,6 +499,10 @@ class Atlas:
         title,ts=fit_text(title,34*k,(x1-x0)*.96,theme.font,12*k)
         surface.append(text(x0,height*.135,title,ts,theme.ink,theme.font))
         surface.append(line(x0,height*.155,x1,height*.155,theme.coast,.6*k))
+        event_summary=" · ".join(e["title"]+" ("+year_text(e["year"])+")" for e in active_events)
+        if event_summary:
+            event_text,es=fit_text(event_summary,9*k,x1-x0,"sans",7*k)
+            surface.append(text(x0,height*.176,event_text,es,theme.ink))
         # Status gets its own line so truncating a long legend cannot hide uncertainty.
         qualification=" · ".join(sorted(statuses)).upper() or "PHYSICAL GEOGRAPHY"
         if map_ids:
@@ -506,54 +512,60 @@ class Atlas:
         if transition:
             qualification+=" · SNAPSHOT TRANSITION"
         qualifier,qs=fit_text(qualification,10*k,x1-x0,"sans",8*k)
-        surface.append(text(x0,height*.86,qualifier,qs,theme.accent))
+        surface.append(text(x0,height*.857,qualifier,qs,theme.accent))
         legend=" • ".join(legends) or " • ".join(map_ids) or "Authored map plate"
         legend,ls=fit_text(legend,10*k,x1-x0,"sans",8*k)
         claim_entries=[{"layer":key[0],"group":key[1],"status":key[2],"fill":style[0],"slope":style[1],"spacing":style[2]}
                        for key,style in sorted(claim_legend.items())]
-        display_swatches=[(color,lab,None) for color,lab in swatches]+[(v["fill"],v["group"]+" · "+v["status"],v["slope"]) for v in claim_entries]
+        display_swatches=[(color,lab,None,None) for color,lab in swatches]+[(v["fill"],v["group"]+" · "+v["status"],(v["slope"],v["spacing"]),None) for v in claim_entries]
+        for entry in symbols:
+            for i,value in enumerate(entry["samples"]):
+                display_swatches.append((theme.accent,f"{value:g} {entry['unit']}",None,2+2*i))
         if display_swatches:
-            surface.append(text(x0,height*.883,legend,ls,theme.ink))
+            surface.append(text(x0,height*.878,legend,ls,theme.ink))
             xx=x0
-            sy=height*.902
-            for color,lab,hatch in display_swatches:
+            sy=height*.898
+            for color,lab,hatch,radius in display_swatches:
                 tw=text_width(lab,8*k)
                 if xx+tw+16*k>x1:
                     warnings.append("legend swatches exceed available width; full classification in metadata")
                     break
-                surface.append(rect(xx,sy-7*k,9*k,8*k,color or theme.paper,theme.coast,.5*k))
-                if color is None or hatch is not None:
-                    for n in range(3):
-                        left,right=xx+n*3*k,xx+(n+1)*3*k
-                        surface.append(line(left,sy if hatch!=1 else sy-7*k,right,sy-7*k if hatch!=1 else sy,theme.ink,.4*k))
+                if radius is not None:
+                    surface.append(circle(xx+4.5*k,sy-3*k,radius*k,color,theme.ink,.3*k))
+                else:
+                    surface.append(rect(xx,sy-7*k,9*k,8*k,color or theme.paper,theme.coast,.5*k))
+                    if color is None or hatch is not None:
+                        slope,spacing=hatch or (-1,5)
+                        nlines={5:3,7:2,9:1}[spacing]
+                        for n in range(nlines):
+                            left,right=xx+n*9*k/nlines,xx+(n+1)*9*k/nlines
+                            surface.append(line(left,sy if slope!=1 else sy-7*k,right,sy-7*k if slope!=1 else sy,theme.ink,.4*k))
                 surface.append(text(xx+12*k,sy,lab,8*k,theme.ink))
                 xx+=tw+22*k
         else:
-            surface.append(text(x0,height*.885,legend,ls,theme.ink))
-        caption=next((o.text for o in scene.overlays if o.type in ("caption","source-card") and o.start_frame<=frame<o.end_frame),"")
-        if active_events:
-            caption=" · ".join(e["title"]+" ("+year_text(e["year"])+")" for e in active_events)
-        if caption and not display_swatches:
-            caption,cs=fit_text(caption,10*k,x1-x0,"sans",8*k)
-            surface.append(text(x0,height*.909,caption,cs,theme.ink))
-        elif caption:
-            warnings.append("caption text retained in metadata/SRT; thematic legend has priority")
+            surface.append(text(x0,height*.878,legend,ls,theme.ink))
+        caption=next((o.text for o in scene.overlays if o.type=="caption" and o.start_frame<=frame<o.end_frame),"")
+        if caption:
+            caption_text,cs=fit_text(caption,10*k,x1-x0,"sans",8*k)
+            if caption_text!=caption:
+                warnings.append("caption shortened visually; full text in metadata/SRT")
+            surface.append(text(x0,height*.921,caption_text,cs,theme.ink))
         year_label=year_text(year) if is_historical else "CRS84"
         footer=f"{scene.map.projection.upper()}  /  {year_label}  /  FRAME {frame+1:04d} OF {settings.frames:04d}"
-        surface.append(text(x0,height*.93,footer,9*k,theme.muted))
+        surface.append(text(x0,height*.944,footer,9*k,theme.muted))
         credits="Sources: "+"; ".join(self.sources[s].title for s in sorted(source_ids))
         full_credits=credits
         credits,cs=fit_text(credits,9*k,x1-x0,"sans",7*k)
         if credits!=full_credits:
             credits,cs=fit_text("Source IDs: "+", ".join(sorted(source_ids)),9*k,x1-x0,"sans",7*k)
             warnings.append("full source titles in companion metadata")
-        surface.append(text(x0,height*.955,credits,cs,theme.muted))
+        surface.append(text(x0,height*.967,credits,cs,theme.muted))
         if theme.plate=="card":
             surface.append(text(x1,height*.065,"PLATE "+scene.id.upper(),9*k,theme.muted,anchor="end"))
         metadata={"project":p.id,"frame":frame,"scene":scene.id,"year":year,"year_label":year_text(year),
                   "source_ids":sorted(source_ids),"sources":[self.sources[s].model_dump(mode="json") for s in sorted(source_ids)],
                   "statuses":sorted(statuses),"selected_versions":selected_versions,"transition_artwork":transition,
-                  "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
+                  "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"symbol_legend":symbols,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
                   "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"locked":l.locked,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},

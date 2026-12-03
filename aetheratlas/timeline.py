@@ -57,6 +57,7 @@ def split_project(project:Project,scene_id:str,cut:int,new_id:str)->Project:
     if snapshot_transition(source,cut):
         fail("cannot split through an active historical snapshot transition")
     halves=[]
+    total_keys=sum(len(t.keys) for s in project.scenes if s.id!=scene_id for t in s.tracks)
     for start,end,id in ((source.start_frame,cut,source.id),(cut,source.end_frame,new_id)):
         part=source.model_copy(deep=True)
         part.id=id
@@ -73,11 +74,17 @@ def split_project(project:Project,scene_id:str,cut:int,new_id:str)->Project:
                 keys=[k for i,k in enumerate(keys) if i==0 or k.value!=keys[i-1].value]
                 if len(keys)<2:
                     part.snapshot_fade_frames=0
+            total_keys+=len(keys)
+            if total_keys>100000:
+                fail("split exceeds total project key budget")
             part.tracks.append(Track(target=t.target,keys=keys))
         axes=[find_track(source,t) for t in CENTER]
         driver=next((t for t in axes if t is not None),None)
         if driver is not None:
             times=sampled_keys(driver,start,end,cut)
+            total_keys+=2*len(times)
+            if total_keys>100000:
+                fail("split exceeds total project key budget")
             existing={k.frame:i for i,k in enumerate(driver.keys)}
             coords=[[],[]]
             w,s,e,n=source.map.extent

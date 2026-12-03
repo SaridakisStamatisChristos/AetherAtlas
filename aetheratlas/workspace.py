@@ -12,7 +12,7 @@ import hashlib
 import zipfile
 from pathlib import Path
 
-from .project import AtlasError, MAX_DATA, MAX_JSON, Project, atomic_write, canonical, fail, file_sha, local_path, read_json, sha, unique_pairs
+from .project import AtlasError, MAX_DATA, MAX_JSON, Project, atomic_write, canonical, fail, file_sha, local_path, read_json, sha, unique_pairs, validate_data_files
 from .scene import Atlas
 from .geo import load_features
 
@@ -30,6 +30,18 @@ class Workspace:
         self.lock=threading.RLock()
         self.atlas=Atlas(self.root)
         self.raw_hash=file_sha(local_path(self.root,"project.json"))
+        self.data_stamp=self.stamp(self.atlas)
+
+    def stamp(self,atlas):
+        files=[d.path for d in atlas.project.datasets]
+        if atlas.project.narration:
+            files.append(atlas.project.narration)
+        result=[]
+        for name in sorted(set(files)):
+            path=local_path(self.root,name)
+            st=path.stat()
+            result.append((name,str(path.resolve()),st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_ino))
+        return tuple(result)
 
     def snapshot(self):
         with self.lock:
@@ -42,6 +54,12 @@ class Workspace:
             fresh=Atlas(self.root)
             self.atlas=fresh
             self.raw_hash=actual
+            self.data_stamp=self.stamp(fresh)
+        else:
+            stamp=self.stamp(self.atlas)
+            if stamp!=self.data_stamp:
+                validate_data_files(self.root,self.atlas.project)
+                self.data_stamp=stamp
 
     def save(self,value,expected):
         with self.lock:
@@ -49,16 +67,20 @@ class Workspace:
             if expected!=self.raw_hash:
                 raise RevisionConflict("stale revision: reload before writing")
             new=Atlas(self.root,value)
+            data=canonical(new.project)
+            if len(data)>MAX_JSON:
+                fail("canonical project exceeds JSON byte limit")
+            stamp=self.stamp(new)
             previous=local_path(self.root,"project.json").read_bytes()
             # Detect changes made by another editor during validation.
             if file_sha(local_path(self.root,"project.json"))!=expected:
                 raise RevisionConflict("workspace changed during validation")
             backup=local_path(self.root,"project.last-good.json",exists=False)
             atomic_write(backup,previous)
-            data=canonical(new.project)
             atomic_write(local_path(self.root,"project.json"),data)
             self.atlas=new
             self.raw_hash=sha(data)
+            self.data_stamp=stamp
             return self.atlas,self.raw_hash
 
     def import_geojson(self,data,dataset_id,source_id,role,expected):

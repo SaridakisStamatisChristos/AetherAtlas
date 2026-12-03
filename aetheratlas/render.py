@@ -95,6 +95,7 @@ def font(kind):
     return f.getGlyphSet(),f.getBestCmap(),f["head"].unitsPerEm,f["hmtx"].metrics
 
 
+@lru_cache(maxsize=2048)
 def glyph_for(char,kind):
     for name in (kind,"serif" if kind=="sans" else "sans"):
         glyphs,cmap,upem,metrics=font(name)
@@ -109,6 +110,7 @@ def font_supported(text,kind="sans"):
                for c in unicodedata.normalize("NFC",text))
 
 
+@lru_cache(maxsize=8192)
 def text_width(text,size,kind="sans"):
     total=0.
     for char in unicodedata.normalize("NFC",text):

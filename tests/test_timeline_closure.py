@@ -60,3 +60,12 @@ def test_atomic_pair_commands_and_raw_editor(tmp_path):
         deleted=command(moved.json()["revision"],"delete",frame=8,target="camera.center_lat")
         assert deleted.status_code==200,deleted.text
         assert c.post("/api/parse",headers=headers,json={"text":'{"x":1,"x":2}'}).status_code==422
+
+
+def test_redundant_date_key_does_not_cancel_fade(tmp_path):
+    p=Atlas(create_example(tmp_path/"repeat","historical-snapshots",seconds=3)).project
+    raw=p.model_dump(mode="json")
+    t=next(t for t in raw["scenes"][0]["tracks"] if t["target"]=="history.year")
+    t["keys"].insert(2,{"frame":26,"value":1.,"easing":"step"})
+    q=Project.model_validate(raw)
+    assert snapshot_transition(q.scenes[0],26)==snapshot_transition(p.scenes[0],26)

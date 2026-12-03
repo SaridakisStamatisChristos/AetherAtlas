@@ -463,8 +463,8 @@ class Project(StrictModel):
                         fail("illustrative dataset cannot be promoted to factual evidence")
                 for version in layer.versions:
                     source_refs(version.source_ids)
-                    if version.dataset not in datasets or datasets[version.dataset].role == "modern-basemap":
-                        fail("historical version needs non-modern dataset")
+                    if version.dataset not in datasets or datasets[version.dataset].role not in ("historical","illustrative"):
+                        fail("historical version needs historical or explicitly illustrative dataset")
                     if datasets[version.dataset].role == "illustrative" and version.status not in ("illustrative", "unknown"):
                         fail("illustrative geometry cannot become historical evidence")
             for overlay in scene.overlays:
