@@ -43,3 +43,19 @@ def test_script_rejects_gaps_and_forward_chronology(tmp_path):
     with pytest.raises(ValueError,match="partition"):read_script(d)
     d=script(root);d["chronology"]="forward";d["beats"][0]["year"]=100;d["beats"][1]["year"]=99
     with pytest.raises(ValueError,match="regresses"):read_script(d)
+
+
+def test_script_to_real_movie_without_mutating_workspace(tmp_path):
+    import shutil
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):pytest.skip("FFmpeg required")
+    from aetheratlas.script_plan import movie
+    from aetheratlas.exchange import clip
+    from aetheratlas.video import checked_video
+    root=create_example(tmp_path/"w",seconds=1);original=file_sha(root/"project.json")
+    s=read_script(script(root));out=tmp_path/"film"
+    result=movie(root,s,out,profile="low",resume=True)
+    assert result["frames"]==48 and [x["output_start"] for x in result["shots"]]==[0,24]
+    checked_video(out/"film.mp4",640,360,24,48)
+    b=tmp_path/"clip";clip(out/"manifest.json",b,cinematic=True)
+    assert load(b).manifest["frames"]==48
+    assert file_sha(root/"project.json")==original and not (root/"cinema.json").exists()

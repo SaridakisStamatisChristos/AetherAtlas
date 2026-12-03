@@ -118,15 +118,53 @@ def batch(workspace,script,destination):
     finally:
         if stage.exists():shutil.rmtree(stage)
 
+def movie(workspace,script,destination,*,profile=None,narration=None,resume=False):
+    """Compile authored still map beats using the same verified movie engine."""
+    from .cinematic import Film,Cinema
+    from .cinema_movie import compose
+    from .project import local_path
+    import wave
+    s=script if isinstance(script,Script) else read_script(script)
+    evidence=lint(workspace,s)
+    if s.kind!="map":fail("script movie currently supports existing map plates; cinematic drafts export plate bundles")
+    a=Atlas(workspace)
+    if a.project_hash!=evidence["workspace_sha256"]:fail("workspace changed after lint")
+    if len(s.beats)>100:fail("movie chapter shot cap; split script into sections")
+    settings=a.project.settings.model_dump(mode="json");settings["frames"]=s.frames
+    if narration is not None:
+        p=local_path(a.root,narration)
+        if p.suffix.lower()!=".wav":fail("script narration must be measured PCM WAV from local narration")
+        try:
+            with wave.open(str(p),"rb") as f:
+                if f.getframerate()!=24000 or f.getnchannels()!=1 or f.getsampwidth()!=2 or f.getnframes()!=s.frames*(24000//s.fps):
+                    fail("narration WAV does not match exact authored beat timeline")
+        except (wave.Error,EOFError) as e:fail("invalid narration WAV")
+    shots=[]
+    for b in s.beats:
+        if len(b.caption)>120:fail("movie shot caption exceeds 120 characters; shorten authored caption")
+        shots.append({"id":b.id,"title":b.caption,"subtitle":"Authored draft · "+b.status,
+            "frames":b.end_frame-b.start_frame,"kind":"plate","plate_frame":b.source_frame,
+            "camera":{"keys":[{"frame":0,"longitude":0.,"latitude":0.,"zoom":1.}]},
+            "sources":sorted(a.sources)})
+    film=Film.model_validate({"id":s.id,"title":s.title,"qualification":"Source-linked authored draft; statements are not independently fact-checked.",
+         "settings":settings,"sources":[x.model_dump(mode="json") for x in a.sources.values()],
+         "chapters":[{"id":"documentary","title":s.title[:120],"shots":shots}],"narration":narration})
+    cinema=Cinema(a.root,film)
+    if cinema.atlas.project_hash!=a.project_hash:fail("source map changed during documentary compilation")
+    return compose(cinema,destination,profile or s.profile,resume=resume)
+
 def configure(sub):
     p=sub.add_parser("script",help="validate and batch-render authored documentary beats")
     cmds=p.add_subparsers(dest="script_command",required=True)
-    for name in ("lint","batch","migrate"):
+    for name in ("lint","batch","migrate","movie"):
         q=cmds.add_parser(name);q.add_argument("script",type=Path)
         if name!="migrate":q.add_argument("workspace")
         if name!="lint":q.add_argument("--out",type=Path,required=True)
+        if name=="movie":
+            q.add_argument("--profile",choices=["low","draft","hd","4k"]);q.add_argument("--narration");q.add_argument("--resume",action="store_true")
 def execute(a):
     s=read_script(read_json(a.script))
     if a.script_command=="migrate":
         atomic_write(a.out,canonical(s),overwrite=False);return {"script_sha256":sha(canonical(s))}
+    if a.script_command=="movie":return movie(a.workspace,s,a.out,profile=a.profile,narration=a.narration,resume=a.resume)
     return lint(a.workspace,s) if a.script_command=="lint" else batch(a.workspace,s,a.out)

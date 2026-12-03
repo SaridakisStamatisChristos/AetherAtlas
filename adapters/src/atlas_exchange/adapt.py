@@ -37,6 +37,7 @@ def markdown_text(s):
 def reference(b,caption):
     m=b.manifest;ident=slug(b)
     text=f"# {markdown_text(m['title'])}\n\nFigure {ident}. {markdown_text(caption)}\n\n![Map figure](figure.png)\n\n"
+    if m["kind"]=="clip":text+="Animated figure: [Original verified clip](atlas/clip.mp4), "+str(m["frames"])+" frames at "+str(b.fps)+" fps.\n\n"
     text+=f"Qualification: {markdown_text(m['qualification'])}\n\nSource frame: {m['source_frame']}; {m['width']} × {m['height']} pixels.\n\n"
     text+=f"Atlas producer SHA-256: `{m['producer_sha256']}`\n\n## Source bibliography\n\n"
     for s in m["sources"]:
