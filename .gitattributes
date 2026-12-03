@@ -1,0 +1,16 @@
+# Normalize ordinary source files consistently across platforms.
+* text=auto eol=lf
+
+# These assets and dataset fixtures have byte-level provenance contracts.
+# Never apply checkout conversion, even with core.autocrlf=true.
+/aetheratlas/assets/** -text
+/examples/**/datasets/** -text
+
+# Binary media and packaged resources are byte-exact.
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.mp4 binary
+*.zip binary

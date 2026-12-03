@@ -1,0 +1,1 @@
+{"features":[{"geometry":{"coordinates":[[[8,35],[15,35],[15,41],[8,41],[8,35]]],"type":"Polygon"},"id":"fiction-west","properties":{"name":"fiction-west"},"type":"Feature"},{"geometry":{"coordinates":[[[19,35],[26,35],[26,41],[19,41],[19,35]]],"type":"Polygon"},"id":"fiction-east","properties":{"name":"fiction-east"},"type":"Feature"}],"type":"FeatureCollection"}

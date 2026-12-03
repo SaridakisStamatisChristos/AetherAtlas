@@ -1,0 +1,34 @@
+[
+  {
+    "destination": "NotoSans-Regular.ttf",
+    "repository": "notofonts/noto-fonts",
+    "commit": "ffebf8c1ee449e544955a7e813c54f9b73848eac",
+    "path": "hinted/ttf/NotoSans/NotoSans-Regular.ttf",
+    "git_blob": "d55220958aa51eeeb85048d746eabe43d2cd9f14",
+    "license": "OFL-1.1"
+  },
+  {
+    "destination": "NotoSerif-Regular.ttf",
+    "repository": "notofonts/noto-fonts",
+    "commit": "ffebf8c1ee449e544955a7e813c54f9b73848eac",
+    "path": "hinted/ttf/NotoSerif/NotoSerif-Regular.ttf",
+    "git_blob": "8ef59c11cbdad66a73a9b4ea381ec3e5dcf45faf",
+    "license": "OFL-1.1"
+  },
+  {
+    "destination": "OFL.txt",
+    "repository": "notofonts/noto-fonts",
+    "commit": "ffebf8c1ee449e544955a7e813c54f9b73848eac",
+    "path": "LICENSE",
+    "git_blob": "c82d72e422e2d08c5ab439b6bac7c2177ea0c565",
+    "license": "OFL-1.1"
+  },
+  {
+    "destination": "land.geojson",
+    "repository": "nvkelso/natural-earth-vector",
+    "commit": "f1890d9f152c896d250a77557a5751a93d494776",
+    "path": "geojson/ne_110m_land.geojson",
+    "git_blob": "04811d72fff2701ec67587e30ad8942675b511e3",
+    "license": "public-domain"
+  }
+]
