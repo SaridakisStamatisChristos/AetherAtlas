@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-CAMPAIGN_I="--campaign-i" in sys.argv
+CAMPAIGN_J="--campaign-j" in sys.argv
+CAMPAIGN_I=CAMPAIGN_J or "--campaign-i" in sys.argv
 CAMPAIGN_H=CAMPAIGN_I or "--campaign-h" in sys.argv
 CAMPAIGN_G=CAMPAIGN_H or "--campaign-g" in sys.argv
 ROOT=Path.cwd().resolve()
@@ -95,6 +96,12 @@ raise SystemExit(main(sys.argv[1:]))
         cli("analysis","query","analysis-demo")
         cli("analysis","view","analysis-demo","--out","analysis-view")
         assert (temp/"analysis-view/figure.png").stat().st_size>0
+    if CAMPAIGN_J:
+        cli("cinema","demo","cinema-demo","--seconds","1")
+        cli("cinema","frame","cinema-demo","--frame","24","--out","relief.png")
+        cli("cinema","frame","cinema-demo","--frame","48","--format","svg","--transparent","--out","archive.svg")
+        cli("cinema","movie","cinema-demo","--shot","plate","--profile","low","--out","cinema-movie","--resume")
+        assert (temp/"cinema-movie/film.mp4").stat().st_size>0
     for p in (temp/"still.png",temp/"still.svg",temp/"workspace.zip"):
         assert p.is_file() and p.stat().st_size>0
     run([python,"-I","-c","from aetheratlas.segment import read_segment; from pathlib import Path; s=read_segment(next(Path('test-project/exports').glob('*.segment.json'))); assert s.frames==24"],cwd=temp,env=env)

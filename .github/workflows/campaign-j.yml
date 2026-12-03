@@ -23,3 +23,23 @@ jobs:
       - run: python -m pytest -q tests/test_j_*.py tests/test_core.py
       - run: python tools/write_schemas.py
       - run: python tools/emit_cinema_schema.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_cinema_smoke.py
+      - run: python tools/cinema_evidence.py --long
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: campaign-j-scoped-evidence
+          path: |
+            verification-j/cinema-*.png
+            verification-j/cinema-*.svg
+            verification-j/cinema-*.json
+            verification-j/cinema-browser*
+            verification-j/portrait-*.png
+            verification-j/portrait-*.svg
+            verification-j/portrait-*.json
+            verification-j/browser-alpha.png
+            verification-j/four-k/
+            verification-j/long-movie/
+            schemas/cinema-film-v1.json
+          if-no-files-found: warn

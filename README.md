@@ -147,3 +147,20 @@ aetheratlas analysis view quantitative-study --out quantitative-evidence
 ```
 
 Use `analysis init WORKSPACE FILE.json` for sourced inputs, `analysis inspect WORKSPACE` for its revision, and `analysis edit WORKSPACE FILE.json --revision REVISION` for validated edits. The optional `--query` JSON selects time, comparison time, visible regions and selected region. Exports include current/comparison/series CSV, report, exact input, SVG/PNG and hash manifest. See [Campaign I](docs/CAMPAIGN-I.md) and generated analysis schemas. Synthetic examples are explicitly illustrative. The existing film and historical lab are not modified.
+
+## Campaign J — cinematic globe and long-form composer
+
+A separate `cinema.json` film supports CPU authalic-sphere orthographic views, visible-hemisphere route clipping, rotating camera splines, depth-buffered DEM relief (projected metre grid, explicit exaggeration), original editorial paper stacks, inset globes, timeline callouts and source-declared local photos. Map plates reuse the existing renderer; projection changes are labelled editorial cuts/fades, never fabricated geographical morphs. The SVG carries explicitly rasterized globe/DEM/photo planes with vector typography; transparent PNG/SVG plates are supported.
+
+```bash
+# Install the existing optional terrain dependencies first.
+python -m pip install -c requirements-lock.txt -e '.[terrain,print]'
+aetheratlas cinema demo cinematic-study --seconds 10
+aetheratlas preview cinematic-study
+# Open Cinema from the local studio.
+aetheratlas cinema frame cinematic-study --frame 12 --out globe.png
+aetheratlas cinema movie cinematic-study --out documentary --profile hd --resume
+aetheratlas cinema movie cinematic-study --out globe-4k --profile 4k --shot earth --resume
+```
+
+The movie composer maintains frame-verified shot chunks, invalidating changed shot inputs while retaining unrelated chunks; optional WAV/MP3 narration, exact frame timestamps, captions, poster, contact sheet and timing/source manifest. Author through the validated JSON editor or CLI (`cinema init/inspect/edit`); browser supports shot selection and frame seeking, long render jobs use CLI. See [Campaign J](docs/CAMPAIGN-J.md). The demo's elevation is explicitly synthetic; no authentic historical archive or photo is invented. CPU-only; no Blender or external map service.

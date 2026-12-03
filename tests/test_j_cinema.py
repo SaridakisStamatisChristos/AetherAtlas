@@ -54,3 +54,17 @@ def test_photo_hash_and_terrain_manifest(tmp_path):
     s=film.chapters[0].shots[1]
     s.terrain.manifest_sha256="0"*64
     with pytest.raises(AtlasError,match="terrain manifest hash"):Cinema(root,film)
+
+
+def test_declared_photo_and_archive_source(tmp_path):
+    from PIL import Image
+    root=tmp_path/"demo";film,_=create_demo(root,seconds=1)
+    photo=root/"original.png";Image.new("RGB",(120,80),(180,70,30)).save(photo)
+    s=film.chapters[1].shots[0];s.archive_style="photo-frame";s.overlay_motion_blur=0
+    s.photo={"path":"original.png","sha256":file_sha(photo),"source_id":"illustration","rights_attestation":"Original test image"}
+    c=Cinema(root,film)
+    d,m=c.compile(55,"draft");assert m["user_photo"]
+    a=png(d)
+    assert np.count_nonzero(np.all(a[:,:,:3]==[180,70,30],axis=-1))>100
+    photo.write_bytes(b"tampered")
+    with pytest.raises(AtlasError,match="photo hash"):Cinema(root,film)
