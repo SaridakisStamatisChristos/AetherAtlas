@@ -1,185 +1,265 @@
+<div align="center">
+
+![AetherAtlas — geography in motion](docs/gallery/atlas-banner.svg)
+
 # AetherAtlas
 
-**Offline cinematic cartography and historical geography studio.**
+**An offline cinematic cartography, historical geography and quantitative research workstation.**
 
-A frame-addressed, CPU-rendered engine for maps, documentary clips and source-aware historical geography. A browser editor and Python/CLI workflow use the same validated project format. No cloud API, GPU, Blender or live map service is required after installation.
+[![A–L release CI](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/workflows/release.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Runtime](https://img.shields.io/badge/Runtime-offline-2D8276)](docs/INSTALL.md)
+[![Renderer](https://img.shields.io/badge/Renderer-CPU%20Skia-BB9560)](docs/ARCHITECTURE.md)
 
-> Development branch: v1.0 acceptance is evidence-gated. Do not treat an implementation or scoped green run as release certification.
+[Quick start](#quick-start) · [Gallery](#render-gallery) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Evidence](#verification-and-performance)
+
+</div>
+
+AetherAtlas turns local geographic data, historical sources and frame-addressed narratives into beautiful maps, research plates, animated documentaries and scholarly figures. Work in a local browser studio, through a Python SDK or from a repeatable command-line pipeline. All share validated project contracts, pinned geographic inputs and a deterministic CPU rendering core.
+
+**No mandatory GPU, Blender, cloud account, map-tile server or paid API.** After dependencies and explicitly chosen assets are installed, the core operates offline. Built for documentary creators, historians, geographers, educators, analysts and researchers who need reproducible evidence as well as visual polish.
+
+## Render gallery
+
+![Six actual engine-generated example maps](docs/gallery/contact-sheet.jpg)
+
+| Vintage Atlas | Cinematic Dark |
+|:---:|:---:|
+| ![Mediterranean passages map](docs/gallery/mediterranean-passages.jpg) | ![Portrait exchange network map](docs/gallery/trade-network.jpg) |
+| Parchment, serif type, restrained cartographic framing | Dark documentary palette and portrait composition |
+
+![Athens and the modern Olympic revival — source-attributed historical plate](docs/gallery/archival-dossier.jpg)
+
+*These images are real AetherAtlas renders, not interface mockups. The decorative banner and diagrams are documentation graphics. The gallery illustrates the original map renderer; newer historical, analytical and cinematic outputs are included in the [release verification artifacts](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47148681048).*
+
+| Visual theme | Design language |
+|---|---|
+| Vintage Atlas | Parchment, oxblood, engraved rules, serif typography |
+| Cinematic Dark | Slate, brass, cinematic documentary treatment |
+| Editorial Dossier | Ivory evidence cards and archival editorial composition |
+| Modern Analytical | Clear bins, swatches, null-data distinction |
+| Ink Engraved | Cream, monochrome hatching and fine cartographic lines |
+
+## Capabilities
+
+| Workstation | What you can do |
+|---|---|
+| **Cartography** | Import GeoJSON and TopoJSON; use pinned Natural Earth packs, seven native projection choices, seam-aware geometry, holes, local distortion and scale, optional pixel-bounded LOD |
+| **Timeline editor** | Frame-addressed camera movement, paired camera keys, scene splitting, history snapshots, route animation, annotations, captions, undo/redo and revision-aware saves |
+| **Historical evidence lab** | Compare sourced interpretations, Gregorian/Julian dates, uncertainty intervals, gazetteer candidates, reference scans, georeferencing residuals and digitized polygons |
+| **Quantitative lab** | Geodesic measures, equal-area overlays, rates/denominators, classification, OD observations, density estimates and linked map/chart/table views |
+| **Cinematic composer** | Orthographic globes, clipped spherical arcs, camera splines, DEM relief, editorial archive stacks, source-declared photographs, portrait and 4K plates, chapter/shot exports |
+| **Publication studio** | Vector SVG, PNG including transparent plates, A4/A3 PDF atlases, source appendix, MP4/SRT, poster, manifests and reproducible workspace packages |
+| **Ecosystem exchange** | Portable still/video assets and independent adapter for AetherPaper, AetherScholar, MotionStudio, DocuFrame and standalone HyperFrames workflows |
+| **Research rendering** | Bounded preview cache, latest-frame prioritization, optional vectorized path serializer, frozen frame jobs, up to four local CPU workers, verified resume and corruption repair |
+| **Local extensions** | Operator-approved hashed data readers, forward/inverse point transforms and transparent overlay components; separately installed optional CUDA globe-lighting experiment |
+
+## Quick start
+
+**Requirements:** Python 3.11 x64 (the primary tested target), FFmpeg with libx264 and ffprobe on PATH. Ubuntu requires EGL/GL shared libraries for importing CPU Skia. Python 3.12 is permitted by package metadata; the cited release CI uses 3.11. Install Python and FFmpeg from trusted sources.
+
+### Ubuntu / Linux
+
+```bash
+git clone https://github.com/SaridakisStamatisChristos/AetherAtlas.git
+cd AetherAtlas
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv libegl1 libgl1 ffmpeg
+bash install.sh
+./atlas.sh doctor
+./atlas.sh new my-atlas
+./atlas.sh preview my-atlas
+```
+
+If your distribution does not package Python 3.11, use a supported installation method; see [installation guide](docs/INSTALL.md).
+
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/SaridakisStamatisChristos/AetherAtlas.git
+cd AetherAtlas
+py -3.11 --version
+ffmpeg -version
+ffprobe -version
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+.\atlas.ps1 doctor
+.\atlas.ps1 new my-atlas
+.\atlas.ps1 preview my-atlas
+```
+
+Open **http://127.0.0.1:8765/** in your browser. The studio operates on the chosen local workspace. The examples below use the `aetheratlas` entrypoint from the installed environment; substitute the platform wrapper if needed.
+
+```bash
+aetheratlas validate my-atlas --strict
+aetheratlas inspect my-atlas --frame 150 --json
+aetheratlas render my-atlas --frame 150 --out map.png
+aetheratlas render my-atlas --frame 150 --format svg --out map.svg
+aetheratlas video my-atlas --profile hd
+aetheratlas video my-atlas --profile hd --resume
+aetheratlas package my-atlas --out atlas-package.zip
+```
+
+For terrain and print extras, install `python -m pip install -c requirements-lock.txt -e '.[terrain,print]'` in the project environment. Network access is needed for dependency acquisition, not normal rendering.
+
+## Ready-to-edit examples
+
+| Template | Duration | Demonstrates |
+|---|---:|---|
+| `mediterranean-passages` | 20 s | Real place coordinates; illustrative waypoint routes |
+| `historical-snapshots` | 30 s | Fictional polity, BCE/CE, exact dated snapshots, visual fades |
+| `trade-network` | 20 s | Portrait composition, illustrative exchange quantities |
+| `data-atlas` | 10 s | Classification, proportional marks, zero vs missing |
+| `archival-dossier` | 20 s | Cited IOC events in 1894, 1896 and 2004 |
+| `world-seam-and-holes` | 5 s | Equal Earth, dateline seam, polygon interior rings |
+
+```bash
+aetheratlas examples list
+aetheratlas new documentary-map --template archival-dossier
+aetheratlas preview documentary-map
+```
+
+See [examples](examples/) and [JSON schemas](schemas/). Source-aware illustrative fixtures never certify historical borders or real trade data.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    A[JSON / Studio / CLI] --> B[Validation + provenance]
-    B --> C[GEOS + PROJ]
-    B --> D[Film clock + historical state]
-    C --> E[Scene compiler]
-    D --> E
-    E --> F[Shared SVG display list]
-    F --> G[SVG]
-    F --> H[CPU Skia PNG]
-    H --> I[FFmpeg MP4 + SRT + manifest]
-```
+![Architecture diagram: authoring, validation, spatial and temporal compilation, outputs](docs/gallery/atlas-architecture.svg)
 
-## Visual language
+The engine keeps authoring separate from deterministic evaluation. Strict Pydantic contracts reject unknown fields, pinned SHA-256 digests identify inputs, GEOS/Shapely handles topology and PROJ handles projected coordinates. Scene compilation produces shared vector display lists, rendered by CPU Skia using pinned Noto outlines. FFmpeg publishes validated H.264 chunks and manifests.
 
-| Theme | Character |
-|---|---|
-| Vintage Atlas | Parchment, serif typography, oxblood and fine framing |
-| Cinematic Dark | Deep slate, brass, restrained documentary graphics |
-| Editorial Dossier | Ivory cards, source-conscious editorial styling |
-| Modern Analytical | Clear quantitative bins, swatches and null-data treatment |
-| Ink Engraved | Cream, monochrome engraved hatching and fine rules |
+The historical, quantitative and cinematic labs use separate validated documents without rewriting the core film project. The browser binds locally, validates revision tokens and uses bounded latest-request preview scheduling. See [architecture contracts](docs/ARCHITECTURE.md).
 
-![Actual six-map gallery](docs/gallery/contact-sheet.jpg)
+## Workstation workflows
 
-| Vintage Atlas | Cinematic Dark |
-|---|---|
-| ![Actual Mediterranean render](docs/gallery/mediterranean-passages.jpg) | ![Actual portrait trade network](docs/gallery/trade-network.jpg) |
+### Advanced cartography, terrain and print
 
-![Actual sourced historical event map](docs/gallery/archival-dossier.jpg)
-
-Actual engine-generated stills, not mockups. The expanded five-theme × two-aspect gallery and independent browser/cross-OS parity checks passed at `d8ed9b6` in [integration run 47081399146](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47081399146). The final closure revision requires its own CI result.
-
-## Get started
-
-See [installation and CLI](docs/INSTALL.md). After installation:
+Natural Earth packs preserve source bytes and checksums; modern land is not historical boundary evidence. Explicit LOD is optional and capped at two pixels. Supported native projections include plate carrée, Mercator, Equal Earth, Albers, Lambert conformal, Robinson and orthographic. Print plans support A4/A3, orientation, bleed, margins, inset extents, local geodesic scale and source appendix. The PDF uses vector glyph outlines, not searchable fonts.
 
 ```bash
-aetheratlas doctor
-aetheratlas new mediterranean --template mediterranean-passages
-aetheratlas preview mediterranean
-aetheratlas render mediterranean --frame 150 --format svg --out still.svg
-aetheratlas video mediterranean --profile hd
-```
-
-Windows: use the same commands via ` .\atlas.ps1 ` after `install.ps1`. Ubuntu: `./atlas.sh` after `bash install.sh`. Open the local studio at http://127.0.0.1:8765.
-
-## Examples
-
-| Project | Demonstrates |
-|---|---|
-| mediterranean-passages | Real geographic locations, clearly illustrative waypoint connections, 20 s |
-| historical-snapshots | Fictional territory, BCE/CE, exact dated snapshots and visual-only fades, 30 s |
-| trade-network | Portrait, illustrative quantities and proportional symbols, 20 s |
-| data-atlas | Manual classification, zero versus missing, 10 s |
-| archival-dossier | Cited IOC events in 1894, 1896 and 2004, not reconstructed borders, 20 s |
-| world-seam-and-holes | Equal Earth, dateline, holes, 5 s |
-
-All six ready-to-edit directories are under [examples/](examples/). Use `aetheratlas new NAME --template TEMPLATE` to create a fresh independent workspace. Versioned contracts are under [schemas/](schemas/).
-
-## Authoring and geographic contracts
-
-- The browser studio supports scene splitting at integer frames, atomic paired camera key edits, layer locks (authoring aids, not access control), a timeline ruler, source/GeoJSON import, and SRT captions.
-- Declare partition coverage with the GeoJSON foreign member `"atlas_topology": {"type":"partition","footprint": ...}`, where the footprint is a Polygon or MultiPolygon geometry. The union must match and boundaries must be valid.
-- Optional altitude is ignored with a diagnostic; coordinates remain CRS84 2D. WGS84 polygon area includes holes and rejects pole-touching or ambiguous large polygons. No distance or area is inferred from screen pixels.
-- Explicit `low` rendering profile caps the long/short dimensions at 640/360 without omitting features. Draft and HD are separate profiles.
-- Scene splits preserve frame values by baking keys only where a cut interrupts interpolation. Splitting inside an active historical snapshot fade is rejected, rather than altering the historical state. A maximum of 100,000 project keys applies.
-- Export resume accepts completed chunks and interrupted final publication only after fingerprint, companion hashes and exact video validation.
-
-```bash
-aetheratlas data srt mediterranean captions.srt --source illustration --replace
-aetheratlas video mediterranean --profile low
-```
-
-## Campaign G — advanced cartography
-
-Optional features extend the CPU-first engine without requiring the new dependencies for A–F core operation.
-
-```bash
-python -m pip install -c requirements-lock.txt -e '.[terrain,print]'
 aetheratlas pack list
-# First explicitly obtain the desired GeoJSON files from the pinned Natural Earth source.
-aetheratlas pack prepare /path/to/natural-earth-vector/geojson my-pack ne_50m_land ne_50m_coastline
-aetheratlas pack verify my-pack
-aetheratlas pack install my-pack mediterranean ne_50m_land
-aetheratlas render mediterranean --profile draft --lod-pixels 0.5 --out detailed.png
-aetheratlas data topojson mediterranean regions.topojson --object regions --id regions --source illustration
-aetheratlas terrain prepare local-dem.tif terrain-pack --license "Your data license" --locator "Source identifier" --datum "Declared vertical datum"
-aetheratlas terrain render terrain-pack --epsg 32634 --bounds 500000 3990000 510000 4000000 --width 960 --height 540 --contours 100 200 300 --out elevation.png
-aetheratlas print mediterranean --out print-atlas
+aetheratlas data topojson my-atlas regions.topojson --object regions --id regions --source illustration
+aetheratlas render my-atlas --profile draft --lod-pixels 0.5 --out detailed.png
+aetheratlas print my-atlas --out print-atlas
+aetheratlas terrain --help
 ```
 
-The projection selector adds Albers and Lambert conformal (allowlisted `lat_0/lat_1/lat_2`), Robinson and equatorial spherical orthographic preview. No hidden CRS substitution. Orthographic hides the far hemisphere, not arbitrary geometry. Distortion and scale are local. High-resolution packs retain pinned raw bytes and source attributes, with modern admin data explicitly distinguished from historical borders. Importing a new land pack hides the prior land layer in that scene; the old dataset remains intact.
+See [Campaign G](docs/CAMPAIGN-G.md) for pinned pack installation, local DEM preparation and terrain export.
 
-Print plans support A4/A3, portrait/landscape, physical bleed and margins, ordered frame plates, independent inset extents, local geodesic scale, SVG pages and PDF with an index and full source appendix. The PDF uses vector glyph outlines, not searchable fonts. Terrain is a separate georeferenced raster/contour export workflow; contour GeoJSON can be imported into a map. No real terrain is bundled or invented. Explicit 0–2 px LOD is optional; default output remains unsimplified. See [Campaign G ledger](docs/CAMPAIGN-G.md) for precise evidence and limitations.
-
-## Campaign H — historical evidence laboratory
-
-The separate local lab preserves the film's existing astronomical-year timeline. It supports explicit Gregorian/Julian civil dates, uncertain occurrence and span bounds, accent-aware gazetteer candidates, append-only identity confirmations, original local reference scans with rights declarations, affine/projective controls with held-out residuals, digitized polygons and holes, source-linked evidence graphs and side-by-side interpretations.
+### Historical evidence laboratory
 
 ```bash
 aetheratlas history demo athens-study
 aetheratlas preview athens-study
-# Open History lab in the local browser.
 aetheratlas history query athens-study
 aetheratlas history audit athens-study
 aetheratlas history view athens-study --out athens-evidence
 aetheratlas history pack athens-study --out athens-1896.history.zip
-aetheratlas new replay-study --template archival-dossier
-aetheratlas history replay replay-study athens-1896.history.zip
-aetheratlas history view replay-study --out replay-evidence
 ```
 
-For an existing workspace: `aetheratlas history init WORKSPACE` or `aetheratlas history init WORKSPACE --migrate-v1`. See `aetheratlas history --help` and [Campaign H contract](docs/CAMPAIGN-H.md). The demo compares two attributed Athens 1896 participation accounts and preserves equivalent Gregorian/Julian opening dates; neither count is automatically selected as truth. No historical city or stadium polygon is invented. Print/export snapshots show the exact query and full source bibliography. The raw reference images are preserved, and all digitized regions are explicitly approximate. Calendar-free dates cannot be silently converted to day-level evidence.
+Open History in the browser. The demo compares attributed Athens 1896 participation accounts and preserves equivalent Gregorian/Julian dates without automatically selecting one interpretation as truth. Local scans retain rights declarations and controls; digitization is qualified as approximate. Export includes exact query and bibliography. [Historical contracts](docs/CAMPAIGN-H.md).
 
-## Evidence and contracts
-
-- [Architecture and contracts](docs/ARCHITECTURE.md)
-- [A0 source reuse audit](docs/REUSE_AUDIT.md)
-- [SOTA codebase audit](docs/AUDIT.md)
-- [Campaign ledger](docs/CAMPAIGNS.md)
-- [Verification ledger](docs/VERIFICATION.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-Modern Natural Earth land is a physical reference, not historical/political boundary evidence. Historical claims require sources. Synthetic examples are explicitly illustrative. Original project code has no new redistribution license granted; bundled third-party licenses remain intact.
-
-## Campaign I — quantitative geographic lab
-
-A separate CPU-only analysis document supports explicit WGS84 geodesic measures, EPSG:6933 planar spatial joins and overlays, rate/denominator transformations and fixed classes, civilian directed OD observations, analytically integrated Gaussian density and linked map/chart/table views. Missing data stays missing; no automatic navigation or inferred historical geography.
+### Quantitative geographic laboratory
 
 ```bash
 aetheratlas analysis demo quantitative-study
 aetheratlas preview quantitative-study
-# Open Analysis lab in the local browser.
 aetheratlas analysis query quantitative-study
 aetheratlas analysis view quantitative-study --out quantitative-evidence
 ```
 
-Use `analysis init WORKSPACE FILE.json` for sourced inputs, `analysis inspect WORKSPACE` for its revision, and `analysis edit WORKSPACE FILE.json --revision REVISION` for validated edits. The optional `--query` JSON selects time, comparison time, visible regions and selected region. Exports include current/comparison/series CSV, report, exact input, SVG/PNG and hash manifest. See [Campaign I](docs/CAMPAIGN-I.md) and generated analysis schemas. Synthetic examples are explicitly illustrative. The existing film and historical lab are not modified.
+Open Analysis in the browser. WGS84 geodesic measures and EPSG:6933 equal-area overlays retain units and denominator semantics. Linked views compare time slices, selected regions, classes and missing observations; CSV, report, SVG/PNG and hash manifest preserve inputs. [Analysis contracts](docs/CAMPAIGN-I.md).
 
-## Campaign J — cinematic globe and long-form composer
-
-A separate `cinema.json` film supports CPU authalic-sphere orthographic views, visible-hemisphere route clipping, rotating camera splines, depth-buffered DEM relief (projected metre grid, explicit exaggeration), original editorial paper stacks, inset globes, timeline callouts and source-declared local photos. Map plates reuse the existing renderer; projection changes are labelled editorial cuts/fades, never fabricated geographical morphs. The SVG carries explicitly rasterized globe/DEM/photo planes with vector typography; transparent PNG/SVG plates are supported.
+### Cinematic documentary composer
 
 ```bash
-# Install the existing optional terrain dependencies first.
-python -m pip install -c requirements-lock.txt -e '.[terrain,print]'
 aetheratlas cinema demo cinematic-study --seconds 10
 aetheratlas preview cinematic-study
-# Open Cinema from the local studio.
 aetheratlas cinema frame cinematic-study --frame 12 --out globe.png
 aetheratlas cinema movie cinematic-study --out documentary --profile hd --resume
 aetheratlas cinema movie cinematic-study --out globe-4k --profile 4k --shot earth --resume
 ```
 
-The movie composer maintains frame-verified shot chunks, invalidating changed shot inputs while retaining unrelated chunks; optional WAV/MP3 narration, exact frame timestamps, captions, poster, contact sheet and timing/source manifest. Author through the validated JSON editor or CLI (`cinema init/inspect/edit`); browser supports shot selection and frame seeking, long render jobs use CLI. See [Campaign J](docs/CAMPAIGN-J.md). The demo's elevation is explicitly synthetic; no authentic historical archive or photo is invented. CPU-only; no Blender or external map service.
+Open Cinema in the browser. The composer uses authalic-sphere globes, visible-hemisphere route clipping, depth-buffered DEM relief and original editorial graphics. The video pipeline verifies shot chunks, exact presentation timestamps, narration/captions, posters and contact sheets. The demo terrain is explicitly synthetic. [Cinema contracts](docs/CAMPAIGN-J.md).
 
-## Campaign K — documentary and scholarly exchange
-
-Export immutable, source-attributed still/transparent map plates or verified video segments, then use an independent standard-library adapter package. No consumer installation is needed for Atlas itself.
+### Scholarly exchange and local narration
 
 ```bash
 python -m pip install -e ./adapters
-aetheratlas exchange plate mediterranean --profile hd --hold-frames 90 --out map-plate
+aetheratlas exchange plate my-atlas --profile hd --hold-frames 90 --out map-plate
 atlas-exchange verify map-plate
 atlas-exchange adapt map-plate aetherscholar --out scholar-figure
 atlas-exchange adapt map-plate aetherpaper --out paper-scene
 atlas-exchange adapt map-plate docuframe --out documentary-beat
-aetheratlas exchange clip PATH_TO_SEGMENT_MANIFEST --out map-clip
-atlas-exchange adapt map-clip aetherscholar --out animated-figure
 aetheratlas script --help
 aetheratlas narration --help
 ```
 
-Use a high-resolution native or cinematic 4K plate and its vector SVG for print workflows; figure IDs, bibliography, original checksums, and linked PNG/MP4 remain in the adapter output. Use the stable figure ID in the book's Markdown, HTML or LaTeX cross-reference. Native AetherPaper image scenes, MotionStudio still media import, DocuFrame photo beats, standalone HyperFrames and Scholar text import were exercised against pinned consumer versions. Atlas does not claim native AetherRendering or AetherCartoonStudio timeline import. For those consumers use the portable media assets. Optional local Kokoro requires explicit model/voice acquisition and a verified local lock; English only, no automatic download or cloud fallback. See [Campaign K contracts and exact evidence](docs/CAMPAIGN-K.md). The full integration matrix is required before consolidation.
+Portable plates and verified video segments carry source bibliography, stable figure IDs and checksums. Pinned external-consumer tests demonstrated native AetherPaper image scenes, MotionStudio still media import, DocuFrame photo beats, standalone HyperFrames and Scholar text import. AetherRendering and AetherCartoonStudio use portable assets rather than a certified native timeline importer. Optional Kokoro CPU narration requires explicit model and voice acquisition, an approved local hash lock and English voices; no cloud fallback. [Exchange contracts](docs/CAMPAIGN-K.md).
+
+### Reproducible research rendering and extensions
+
+```bash
+aetheratlas render-job prepare my-atlas research-job --profile draft --start 0 --end 24
+aetheratlas render-job run research-job --approved-sha256 APPROVED_SHA --workers 2
+aetheratlas render-job verify research-job --approved-sha256 APPROVED_SHA
+aetheratlas gpu-globe --backend cpu --size 720 --out globe.png
+```
+
+Replace APPROVED_SHA with the digest returned by prepare. Local jobs freeze the project, input bytes and runtime identity; per-frame receipts detect damaged outputs. Run again to reuse valid frames and repair corrupt ones. This parallel frame producer is separate from the existing movie encoder.
+
+Review the trusted local scripts in [examples/extensions](examples/extensions/) before creating an approved manifest with `python examples/extensions/prepare_manifest.py tsv_points`. Other examples are `equirectangular` and `frame_label`. Use `aetheratlas extension --help` for reader, projection and overlay commands. No executable code is activated from project files; the subprocess is not an OS security sandbox.
+
+Optional CUDA globe lighting requires compatible CuPy/CUDA installed separately. Run `aetheratlas gpu-globe --backend cuda --device 0 --strict --out globe-gpu.png` on a supported device. Strict mode errors on unavailable or nonconforming GPU output; normal mode reports CPU fallback. Only globe lighting is offloaded; actual GPU hardware performance is unverified. [Performance and extension contracts](docs/CAMPAIGN-L.md).
+
+## Verification and performance
+
+![Measured CPU throughput and validated warm preview latency](docs/gallery/atlas-capacity.svg)
+
+The chart uses recorded release CI measurements, not estimated performance.
+
+| Evidence | Observed result |
+|---|---|
+| A–L release matrix | [231 passed, 1 skipped per OS at candidate 586f4d5](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47148681048) |
+| Main integration | [All four jobs green after consolidation](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47151176811) |
+| Optional ecosystem consumers and voice | [All four K jobs green](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47148680888) |
+| L scoped portability and preview | [Both jobs green](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47148680937) |
+| Dense frame job | 24 frames, 227 features, 105,240 vertices; serial/2/4-worker output hashes match within each OS |
+| Optional bulk path serializer | 14.5% lower median latency on Ubuntu; 10.9% lower on Windows, with identical per-platform SVG, PNG and scene hashes |
+| Validated warm preview | Median 4.73 ms Ubuntu / 5.53 ms Windows, including workspace content verification |
+
+The measurements are specific to hosted four-logical-CPU runners and the stated workload. Throughput does not measure video encoding, GPU acceleration or general large-map capacity. The reference serializer remains default; opt in with `ATLAS_PATH_BACKEND=array` before launch. The GPU test is conditional on actual hardware availability. Review [verification ledger](docs/VERIFICATION.md) and [Campaign L evidence](docs/CAMPAIGN-L.md).
+
+## Scientific and engineering guarantees
+
+- CRS84 longitude/latitude input, explicit projection and seam handling, retained polygon holes and geodesic quantities rather than screen-pixel area.
+- Integer frame addressing, half-open historical validity intervals, declared uncertainty and qualified visual transitions. Active historical fades cannot be split silently.
+- Missing observations remain missing; symbol area is proportional and comparative classes stay fixed.
+- Source/rights declarations, immutable inputs, strict revisions, bounded caches and independent verification of rendered outputs.
+- Localhost-only studio; no automatic external data retrieval, mandatory CUDA or project-triggered executable plugins.
+- CPU/GPU experiment, optional LAN rendering and native dynamic plugin integration are not fully certified; LAN is not enabled. Trusted extensions currently expose point transforms and separate overlays rather than native custom scene projections. Independent manual review of the final capacity contact sheet remains open.
+
+## Documentation & development
+
+| Reference | Contents |
+|---|---|
+| [INSTALL](docs/INSTALL.md) | Linux/Windows setup, CLI, export/resume |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Schemas, topology, temporal and rendering contracts |
+| [CAMPAIGNS](docs/CAMPAIGNS.md) | A–L implementation history |
+| [G](docs/CAMPAIGN-G.md) · [H](docs/CAMPAIGN-H.md) · [I](docs/CAMPAIGN-I.md) | Cartography, history, quantitative labs |
+| [J](docs/CAMPAIGN-J.md) · [K](docs/CAMPAIGN-K.md) · [L](docs/CAMPAIGN-L.md) | Cinema, exchange, performance/extension/research jobs |
+| [VERIFICATION](docs/VERIFICATION.md) · [AUDIT](docs/AUDIT.md) | Evidence, test gates and residual limitations |
+| [REUSE_AUDIT](docs/REUSE_AUDIT.md) · [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) | Provenance, data and dependency licenses |
+
+```bash
+python -m pip install -c requirements-lock.txt -e '.[dev,terrain,print]' -e ./adapters
+python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools
+python -m pytest -q
+python tools/render_gallery.py
+```
+
+The A–L implementation history is consolidated on main. The package metadata currently declares **0.1.0**; this README does not declare or tag a new release. Original project code has no new redistribution license granted; bundled third-party licenses remain intact.
+
+<div align="center">
+
+**AetherAtlas — cartography, chronology, evidence and cinematic storytelling in one local workstation.**
+
+</div>
