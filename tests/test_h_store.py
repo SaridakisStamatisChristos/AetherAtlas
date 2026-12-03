@@ -106,3 +106,38 @@ def test_confirmation_snapshot_hash_detects_changed_candidate(tmp_path):
     from aetheratlas.evidence import Lab
     with pytest.raises(ValueError,match="snapshot hash"):
         Lab.model_validate(doc)
+
+
+def test_digitized_region_export_and_original_scan_replay(tmp_path):
+    from aetheratlas.history_views import export_views
+    from aetheratlas.chronology import legacy_occurrence
+    from aetheratlas.geo import geometry
+    store,lab,rev,raw=setup(tmp_path)
+    doc=lab.model_dump(mode="json")
+    doc["scans"][0]["controls"]=[
+        {"id":f"p{i}","pixel":[x,y],"lonlat":[22+.01*x,38-.01*y],
+         "holdout":i==4,"source_ids":["s"]}
+        for i,(x,y) in enumerate([(0.,0.),(100.,0.),(100.,80.),(0.,80.),(40.,30.)])]
+    lab,rev=store.save(doc,rev)
+    lab,rev=store.digitize({"id":"region","title":"Synthetic test region","scan_id":"scan",
+        "rings":[[[10.,10.],[80.,10.],[80.,60.],[10.,60.],[10.,10.]],
+                 [[20.,20.],[30.,20.],[30.,30.],[20.,30.],[20.,20.]]]},0.,rev)
+    doc=lab.model_dump(mode="json")
+    t=legacy_occurrence(1896).model_dump(mode="json")
+    doc["nodes"]=[{"id":"n","kind":"region-version","title":"Synthetic test region","digitized_id":"region","status":"approximate","source_ids":["s"],"temporal":t}]
+    doc["views"]=[{"id":"v","title":"Synthetic fixture"}]
+    doc["assertions"]=[{"id":"a","view_id":"v","subject":"n","relation":"digitized-outline","literal":"Approximate test outline","source_ids":["s"],"status":"approximate","temporal":t}]
+    lab,rev=store.save(doc,rev)
+    query={"date":{"earliest":{"year":1896,"original":"1896"}},"bounds":[21.,36.,25.,40.]}
+    out=tmp_path/"view";manifest=export_views(store.workspace,out,query)
+    project=json.loads((out/"view-01/project.json").read_text(encoding="utf-8"))
+    layer=next(l for l in project["scenes"][0]["layers"] if l["id"].startswith("region-"))
+    assert layer["status"]=="approximate" and layer["source_ids"]==["s"]
+    dataset=next(d for d in project["datasets"] if d["id"]==layer["dataset"])
+    shape=geometry(json.loads((out/"view-01"/dataset["path"]).read_text(encoding="utf-8"))["features"][0]["geometry"])
+    assert shape.is_valid and len(shape.interiors)==1 and shape.area==pytest.approx(.34,abs=1e-10)
+    assert (out/"comparison.png").is_file()
+    pack=tmp_path/"scan-pack.zip";export_pack(store.workspace,pack)
+    fresh=tmp_path/"fresh";fresh.mkdir();replay_pack(pack,fresh)
+    assert (fresh/"history-lab"/lab.scans[0].path).read_bytes()==raw
+    assert export_views(fresh,tmp_path/"replay-view",query)==manifest

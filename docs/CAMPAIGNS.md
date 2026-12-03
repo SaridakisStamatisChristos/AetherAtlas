@@ -38,3 +38,7 @@ Evidence is revision-specific. The last fully verified integration is [d8ed9b6 /
 | G–L | NOT_STARTED | Explicitly deferred |
 
 VERIFIED means observed evidence on the identified baseline, not a transfer of certification to a changed head. Document measured benchmark limits rather than changing thresholds to manufacture acceptance.
+
+## Subsequent campaign evidence
+
+A–G consolidated into main at `bfe7f8a`; source tree identical to green `bdf3014` ([47092141021](https://github.com/SaridakisStamatisChristos/AetherAtlas/actions/runs/47092141021)). The table above is the preserved earlier closure ledger, not the current gate status. H scoped evidence is in [Campaign H](CAMPAIGN-H.md); full final H matrix pending. I–L are not started.
