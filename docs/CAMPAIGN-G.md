@@ -14,3 +14,8 @@ Plan: B1 ingestion and core acceleration; B2 projection catalog; B3 DEM and prin
 ## Falsification log
 - G1 scoped run 47086947278: actual coastline byte pin mismatch. Upstream tree re-read showed one omitted hex digit; regenerate all catalog entries directly from exact tree records. Do not waive hash.
 - G3 scoped run 47087375099: 41 passed, two failed (Robinson envelope recursion at tabulated coefficient knots; orthographic projected boundary chord intersections). Use monotone Robinson envelope, with padding; refine orthographic polygon tessellation until valid, or fail explicitly. Local diagnostic of the pinned basemap isolated land-0095, land-0110, land-0112 and land-0124. Refined 4 m or better samples resolved the observed cases without area repair. Exact-head tests required.
+
+## G4–G5 implemented surfaces (awaiting CI)
+- terrain.py: local TIFF only, optional Rasterio 1.4.3, explicit license/locator/datum, vertical unit and depth sign, tiled NaN normalization, nearest/bilinear reprojection, projected-grid Lambertian hillshade, transparent NoData, marching-squares GeoJSON contour fragments. Synthetic evidence is expressly not real terrain.
+- print_atlas.py: optional pypdf 5.9.0, Skia vector PDF, A4/A3 portrait or landscape, actual-size points, bleed/trim boxes, independent inset extent and local geodesic scale, SVG pages, map index and wrapped provenance appendix. Independent PDFium actual-page raster evidence required. No font files emitted separately.
+- CLI: pack, data topojson, explicit --lod-pixels, terrain, print. No new cloud service.

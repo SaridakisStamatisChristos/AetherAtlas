@@ -36,6 +36,10 @@ def parser():
     cache=sub.add_parser("cache",help="explicit generated video cache maintenance")
     cache.add_argument("action",choices=["purge"])
     cache.add_argument("workspace")
+    printing=sub.add_parser("print",help="physical-size multi-page PDF/SVG map atlas")
+    printing.add_argument("workspace")
+    printing.add_argument("--out",type=Path,required=True)
+    printing.add_argument("--plan",type=Path,help="validated print plan JSON; defaults to each scene start")
     terrain=sub.add_parser("terrain",help="offline GeoTIFF terrain and bathymetry")
     ts=terrain.add_subparsers(dest="terrain_command",required=True)
     tp=ts.add_parser("prepare")
@@ -151,6 +155,11 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="print":
+        from .print_atlas import export,PrintPlan
+        from .project import read_json
+        plan=PrintPlan.model_validate(read_json(args.plan)) if args.plan else None
+        emit(export(args.workspace,args.out,plan))
     elif cmd=="terrain":
         from .terrain import prepare,verify,render
         if args.terrain_command=="prepare":
