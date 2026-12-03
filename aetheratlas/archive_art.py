@@ -27,7 +27,7 @@ def paper_marks(x,y,w,h):
     return e
 
 def archive_elements(W,H,top,bottom,shot,local,camera,photo=None):
-    t=phase(local);w=min(W-96,(bottom-top)*1.45);h=min(bottom-top-20,w*.74)
+    t=phase(local);portrait=H>W;w=min(W-96,(bottom-top)*1.45);h=min(bottom-top-30,w*(1.12 if portrait else .74))
     x=(W-w)/2;y=(top+bottom-h)/2
     e=[];style=shot.archive_style
     if style=="document-stack":
@@ -44,7 +44,7 @@ def archive_elements(W,H,top,bottom,shot,local,camera,photo=None):
     e.extend(paper_marks(x,y,w,h))
     e.extend([label(x+18,y+25,"EDITORIAL STUDY / ORIGINAL GRAPHIC",11,w-36,"#865b3c"),
               line(x+18,y+35,x+w-18,y+35,GOLD,.8)])
-    inset_r=min(w*.24,(h-86)*.43)
+    inset_r=min(w*(.34 if portrait else .24),(h-86)*.43)
     if style=="photo-frame" and photo is not None:
         rgba=photo
         ph,pw=rgba.shape[:2]
@@ -68,7 +68,7 @@ def archive_elements(W,H,top,bottom,shot,local,camera,photo=None):
         if style=="photo-frame":
             e.append(rect(px-inset_r-9,py-inset_r-9,2*inset_r+18,2*inset_r+18,"#fff9e9",FADED,.8))
         g,_=globe_elements(px,py,inset_r*(.88+.12*t),camera["longitude"],camera["latitude"],camera["roll"],
-            routes=[r.coordinates for r in shot.routes],markers=[],resolution=320)
+            routes=[r.coordinates for r in shot.routes],markers=[],resolution=320,style="engraved" if style=="engraved-route" else "cinematic")
         e.extend(g)
         e.append(label(x+18,y+h-36,"ILLUSTRATIVE MAP PLATE · MODERN LAND",10,w-36))
     e.append(rect(x+12,y+h-23,w-24,12,"none","#aa7b51",.7))

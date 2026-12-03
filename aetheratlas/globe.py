@@ -78,11 +78,12 @@ def png_uri(rgba):
     Image.fromarray(rgba).save(stream,format="PNG")
     return "data:image/png;base64,"+base64.b64encode(stream.getvalue()).decode("ascii")
 
-def sphere_image(size,camera):
+def sphere_image(size,camera,style="cinematic"):
+    if style not in ("cinematic","engraved"):fail("unknown globe visual style")
     if type(size) is not int or not 64<=size<=1600: fail("globe raster size outside 64–1600")
     axis=(np.arange(size,dtype=float)+.5)*2/size-1
     rgba=np.zeros((size,size,4),dtype=np.uint8)
-    ocean=np.array([24,67,92]);earth=np.array([163,165,116])
+    ocean=np.array([24,67,92] if style=="cinematic" else [196,180,148]);earth=np.array([163,165,116] if style=="cinematic" else [117,100,74])
     shape=land()
     # Row tiles bound scratch memory independently of full raster dimensions.
     for start in range(0,size,128):
@@ -94,42 +95,64 @@ def sphere_image(size,camera):
         is_land=contains_xy(shape,lon,lat)
         light=np.clip(-.38*xv+.45*yv+.81*z,0,1)
         base=np.where(is_land[:,None],earth,ocean)
-        rgb=base*(.53+.47*light[:,None])+np.array([6,14,20])*(1-z[:,None])**3
+        rgb=base*(.53+.47*light[:,None])+np.array([6,14,20] if style=="cinematic" else [22,18,12])*(1-z[:,None])**3
         tile=rgba[start:stop]
         tile[valid,:3]=np.rint(np.clip(rgb,0,255)).astype(np.uint8)
         tile[valid,3]=255
     return rgba
 
-def globe_elements(cx,cy,r,lon,lat,roll=0.,*,routes=(),markers=(),resolution=720):
+def globe_elements(cx,cy,r,lon,lat,roll=0.,*,routes=(),markers=(),resolution=720,style="cinematic"):
     camera=basis(lon,lat,roll)
-    e=[]
+    e=[];engraved=style=="engraved"
+    rim="#8d7858" if engraved else "#8db4c6"
+    grid="#88765a" if engraved else "#7590a0"
     for i in range(10,0,-1):
-        e.append(circle(cx,cy,r+i*1.1,"none","#41799c",1.3,opacity=str(round(.025+.012*(10-i),3))))
-    e.append(element("image",x=cx-r,y=cy-r,width=2*r,height=2*r,**{"xlink:href":png_uri(sphere_image(resolution,camera))}))
+        e.append(circle(cx,cy,r+i*1.1,"none",rim,1.3,opacity=str(round(.025+.012*(10-i),3))))
+    e.append(element("image",x=cx-r,y=cy-r,width=2*r,height=2*r,**{"xlink:href":png_uri(sphere_image(resolution,camera,style))}))
     def lines(points,color,sw):
         for run in visible_runs(points@camera.T):
             e.append(path(coords_path([(cx+r*x,cy-r*y) for x,y in run]),stroke=color,sw=sw))
     for l in range(-180,180,30):
         p=np.linspace(-90,90,361)
-        lines(unit(np.full_like(p,l),p),"#7590a0",.45)
+        lines(unit(np.full_like(p,l),p),grid,.45)
     for p in range(-60,61,30):
         l=np.linspace(-180,180,721)
         lines(unit(l,np.full_like(l,p)),"#7590a0",.45)
     for route in routes:
         for a,b in zip(route,route[1:]):
-            lines(arc(a,b),"#f3c779",2.4)
+            points=arc(a,b)
+            if engraved:
+                lines(points,"#4f3d2c",2.6);lines(points,"#d7c49c",.8)
+            else:lines(points,"#f3c779",2.4)
     seen=[]
     for marker in markers:
         x,y,z=project(*marker["coordinates"],camera)
         if z>=0: seen.append((float(z),marker,float(x),float(y)))
-    # Nearer markers paint last, independent of input order.
-    from .render import text
-    for z,m,x,y in sorted(seen,key=lambda v:(v[0],v[1]["id"])):
+    # Nearer markers paint last. Labels are placed near-first against
+    # every marker and accepted label; hidden labels are explicit metadata.
+    from .render import text,text_width,rect
+    ordered=sorted(seen,key=lambda v:(v[0],v[1]["id"]))
+    centers=[(cx+r*x,cy-r*y) for _,_,x,y in ordered]
+    for px,py in centers:e.append(circle(px,py,4.5,"#f8e6bf","#1a3040",1.2))
+    occupied=[(px-6,py-6,px+6,py+6) for px,py in centers]
+    labels=[];hidden=[]
+    def overlaps(a,b):return a[0]<b[2] and b[0]<a[2] and a[1]<b[3] and b[1]<a[3]
+    for z,m,x,y in reversed(ordered):
+        if not m.get("label"):continue
+        if z<=.12:hidden.append(m["id"]);continue
         px,py=cx+r*x,cy-r*y
-        e.append(circle(px,py,4.5,"#f8e6bf","#1a3040",1.2))
-        if m.get("label") and z>.12:
-            e.append(text(px+8,py-5,m["label"][:24],12,"#f8e6bf"))
-    e.append(circle(cx,cy,r,"none","#8db4c6",1))
+        value=m["label"][:24];tw=text_width(value,11)+8
+        candidates=[(px+8,py-15),(px-tw-8,py-15),(px+8,py+4),(px-tw-8,py+4),(px-tw/2,py-23),(px-tw/2,py+8)]
+        box=None
+        for lx,ly in candidates:
+            b=(lx,ly,lx+tw,ly+16)
+            if all((xx-cx)**2+(yy-cy)**2<=(r+8)**2 for xx,yy in ((b[0],b[1]),(b[2],b[3]),(b[0],b[3]),(b[2],b[1]))) and not any(overlaps(b,a) for a in occupied):
+                box=b;break
+        if box is None:hidden.append(m["id"]);continue
+        occupied.append(box);labels.append({"id":m["id"],"box":list(box)})
+        e.append(rect(box[0],box[1],tw,16,"#142b3a",opacity=".87"))
+        e.append(text(box[0]+4,box[1]+11,value,11,"#f8e6bf"))
+    e.append(circle(cx,cy,r,"none",rim,1))
     return e,{"model":"authalic sphere","radius_m":AUTHALIC_RADIUS,"center":[lon,lat],"roll":roll,
-              "visible_markers":[v[1]["id"] for v in sorted(seen,key=lambda v:(v[0],v[1]["id"]))],
+              "visible_markers":[v[1]["id"] for v in ordered],"marker_labels":labels,"hidden_labels":hidden,"style":style,
               "raster_resolution":resolution,"route_model":"spherical minor arcs; schematic, not navigation"}

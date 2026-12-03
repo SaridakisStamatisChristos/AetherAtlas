@@ -14,6 +14,15 @@ MAX_GRID=129
 MAX_RASTER=1600
 MAX_WORK=40_000_000
 
+def camera_basis(azimuth,elevation):
+    """Right/up/front camera basis, positive world elevation projects upward."""
+    a,e=map(math.radians,(azimuth,elevation))
+    front=np.array([math.sin(a)*math.cos(e),math.cos(a)*math.cos(e),math.sin(e)])
+    # Observer north of the grid looks south: screen right is west.
+    right=np.array([-math.cos(a),math.sin(a),0.])
+    up=np.cross(front,right)
+    return np.stack([right,up,front])
+
 def relief(z,dx,dy,width,height,*,azimuth=315.,elevation=35.,exaggeration=1.,near=0.,far=10.,zoom=1.):
     z=np.asarray(z,dtype=np.float64)
     if z.ndim!=2 or min(z.shape)<2 or max(z.shape)>MAX_GRID:
@@ -34,12 +43,8 @@ def relief(z,dx,dy,width,height,*,azimuth=315.,elevation=35.,exaggeration=1.,nea
     reference=float(np.min(z[valid]))
     zz=(z-reference)*exaggeration/span
     if np.max(np.abs(zz[valid]))>10:fail("exaggerated terrain exceeds normalized scene bound")
-    a,e=map(math.radians,(azimuth,elevation))
-    front=np.array([math.sin(a)*math.cos(e),math.cos(a)*math.cos(e),math.sin(e)])
-    right=np.array([math.cos(a),-math.sin(a),0.])
-    up=np.cross(front,right)
     coords=np.stack([xx,yy,zz],axis=-1)
-    screen=coords@np.stack([right,up,front]).T
+    screen=coords@camera_basis(azimuth,elevation).T
     # Fixed scale, not auto-fit by elevation: exaggeration remains visible.
     scale=min(width,height)*.67*zoom
     sx=screen[:,:,0]*scale+width/2

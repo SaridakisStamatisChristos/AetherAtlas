@@ -40,3 +40,16 @@ def test_spline_frame_endpoints_and_wrap():
     assert [sample(t,i) for i in range(21)]==list(reversed([sample(t,i) for i in range(20,-1,-1)]))
     t.keys[1].easing="cut"
     assert sample(t,9)==sample(t,0)
+
+
+def test_close_city_labels_do_not_overlap():
+    markers=[{"id":str(i),"coordinates":[i*.2,0.],"label":"Nearby city "+str(i)} for i in range(7)]
+    _,m=globe_elements(220,220,180,0.,0.,markers=markers,resolution=128)
+    assert len(m["visible_markers"])==7
+    assert len(m["marker_labels"])>=1
+    assert len(m["marker_labels"])+len(m["hidden_labels"])==7
+    for i,a in enumerate(m["marker_labels"]):
+        for b in m["marker_labels"][i+1:]:
+            p,q=a["box"],b["box"]
+            assert not(p[0]<q[2] and q[0]<p[2] and p[1]<q[3] and q[1]<p[3])
+    assert not np.array_equal(sphere_image(64,basis(0,0)),sphere_image(64,basis(0,0),"engraved"))

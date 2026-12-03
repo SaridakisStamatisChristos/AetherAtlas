@@ -283,6 +283,10 @@ class Cinema:
             # Editorial dip from solid color; never geographic interpolation.
             e.append(rect(pad,top,W-2*pad,bottom-top,"#142b3a",opacity=str(1-local/s.fade_frames)))
             e.append(label(pad,bottom-8,"EDITORIAL FADE · NOT GEOGRAPHIC MORPH",11,W-2*pad))
+        if transparent:
+            # Keep attribution legible when composited on either light or dark
+            # footage; the content plate and outer margins stay transparent.
+            e.extend([rect(pad-8,10,W-2*pad+16,92,"#142b3a",opacity=".94"),rect(pad-8,H-71,W-2*pad+16,55,"#142b3a",opacity=".94")])
         e.extend([line(pad,17,W-pad,17,"#d4b481",1.3),label(pad,39,c.title.upper(),13,W-2*pad,"#d4b481"),
                   label(pad,77,s.title,32,W-2*pad,kind="serif"),
                   label(pad,97,s.subtitle,12,W-2*pad,"#b8cbd3"),
