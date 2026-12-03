@@ -81,19 +81,23 @@ def png_uri(rgba):
 def sphere_image(size,camera):
     if type(size) is not int or not 64<=size<=1600: fail("globe raster size outside 64–1600")
     axis=(np.arange(size,dtype=float)+.5)*2/size-1
-    x,y=np.meshgrid(axis,-axis)
-    rr=x*x+y*y;valid=rr<=1
-    xv,yv=x[valid],y[valid];z=np.sqrt(np.maximum(0,1-rr[valid]))
-    lon,lat=inverse(xv,yv,camera)
-    is_land=contains_xy(land(),lon,lat)
-    # Illumination in camera space is editorial, not actual sunlight.
-    light=np.clip(-.38*xv+.45*yv+.81*z,0,1)
-    ocean=np.array([24,67,92]);earth=np.array([163,165,116])
-    base=np.where(is_land[:,None],earth,ocean)
-    rgb=base*(.53+.47*light[:,None])+np.array([6,14,20])*(1-z[:,None])**3
     rgba=np.zeros((size,size,4),dtype=np.uint8)
-    rgba[valid,:3]=np.rint(np.clip(rgb,0,255)).astype(np.uint8)
-    rgba[valid,3]=255
+    ocean=np.array([24,67,92]);earth=np.array([163,165,116])
+    shape=land()
+    # Row tiles bound scratch memory independently of full raster dimensions.
+    for start in range(0,size,128):
+        stop=min(size,start+128)
+        x,y=np.meshgrid(axis,-axis[start:stop])
+        rr=x*x+y*y;valid=rr<=1
+        xv,yv=x[valid],y[valid];z=np.sqrt(np.maximum(0,1-rr[valid]))
+        lon,lat=inverse(xv,yv,camera)
+        is_land=contains_xy(shape,lon,lat)
+        light=np.clip(-.38*xv+.45*yv+.81*z,0,1)
+        base=np.where(is_land[:,None],earth,ocean)
+        rgb=base*(.53+.47*light[:,None])+np.array([6,14,20])*(1-z[:,None])**3
+        tile=rgba[start:stop]
+        tile[valid,:3]=np.rint(np.clip(rgb,0,255)).astype(np.uint8)
+        tile[valid,3]=255
     return rgba
 
 def globe_elements(cx,cy,r,lon,lat,roll=0.,*,routes=(),markers=(),resolution=720):

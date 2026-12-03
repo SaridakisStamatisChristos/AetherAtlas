@@ -249,6 +249,7 @@ class Cinema:
                        markers=[m.model_dump(mode="json") for m in s.markers],resolution=res)
             definitions.append(f'<clipPath id="content"><rect x="{pad}" y="{top}" width="{W-2*pad}" height="{bottom-top}"/></clipPath>')
             e.append('<g clip-path="url(#content)">'+"".join(g)+"</g>");meta.update(details)
+            e.append(label(pad,bottom-5,"AUTHALIC SPHERE · SCHEMATIC ROUTES",11,W-2*pad,"#d4b481"))
         elif s.kind=="relief":
             z,dx,dy=self.terrain_grid(s.id);t=s.terrain
             rw=min(1600,max(64,round((W-2*pad)*scale)));rh=min(1600,max(64,round((bottom-top)*scale)))
@@ -264,13 +265,15 @@ class Cinema:
             from PIL import Image
             img=np.array(Image.open(io.BytesIO(render_frame(plate.display))).convert("RGBA"))
             pw,ph=plate.display.width,plate.display.height
-            k=min((W-2*pad)/pw,(bottom-top)/ph)
-            e.append(element("image",x=(W-pw*k)/2,y=(top+bottom-ph*k)/2,width=pw*k,height=ph*k,**{"xlink:href":png_uri(img)}))
+            k=min((W-2*pad)/pw,(bottom-top)/ph)*camera["zoom"]
+            definitions.append(f'<clipPath id="content"><rect x="{pad}" y="{top}" width="{W-2*pad}" height="{bottom-top}"/></clipPath>')
+            e.append('<g clip-path="url(#content)">'+element("image",x=(W-pw*k)/2,y=(top+bottom-ph*k)/2,width=pw*k,height=ph*k,**{"xlink:href":png_uri(img)})+"</g>")
             meta["base_frame"]=s.plate_frame;meta["base_project_sha256"]=self.atlas.project_hash
         else:
             from .archive_art import archive_elements
             art,details=archive_elements(W,H,top,bottom,s,local,camera,self.photos.get(s.id))
-            e.extend(art);meta.update(details)
+            definitions.append(f'<clipPath id="content"><rect x="{pad}" y="{top}" width="{W-2*pad}" height="{bottom-top}"/></clipPath>')
+            e.append('<g clip-path="url(#content)">'+"".join(art)+"</g>");meta.update(details)
         if s.transition=="editorial-fade" and local<s.fade_frames:
             # Editorial dip from solid color; never geographic interpolation.
             e.append(rect(pad,top,W-2*pad,bottom-top,"#142b3a",opacity=str(1-local/s.fade_frames)))
