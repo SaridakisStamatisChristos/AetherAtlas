@@ -410,10 +410,14 @@ def load_project(path: str | Path) -> tuple[Path, Project]:
             fail("workspace file must be project.json")
         root = root.parent
     project = Project.model_validate(read_json(root / "project.json"))
+    validate_data_files(root,project)
+    return root, project
+
+
+def validate_data_files(root: Path,project: Project):
     for dataset in project.datasets:
         file = local_path(root, dataset.path)
         if file.stat().st_size > MAX_DATA or file_sha(file) != dataset.sha256:
             fail(f"dataset size or checksum mismatch: {dataset.id}")
     if project.narration:
         local_path(root, project.narration)
-    return root, project

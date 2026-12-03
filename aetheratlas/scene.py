@@ -11,7 +11,7 @@ from shapely.strtree import STRtree
 
 from .geo import Camera, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
 from .history import active, class_index, equal_bins, state, symbol_radius, year_text
-from .project import check_assets, fail, load_project, sha, canonical
+from .project import check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
 
 QUALIFIED={"approximate","disputed","illustrative","unknown"}
@@ -45,8 +45,14 @@ class CompiledScene:
 
 class Atlas:
     """Load immutable project snapshot once. Per-projection caches bounded by project limits."""
-    def __init__(self,workspace):
-        self.root,self.project=load_project(workspace)
+    def __init__(self,workspace,project=None):
+        if project is None:
+            self.root,self.project=load_project(workspace)
+        else:
+            from pathlib import Path
+            self.root=Path(workspace).resolve()
+            self.project=Project.model_validate(project.model_dump(mode="json") if isinstance(project,Project) else project)
+            validate_data_files(self.root,self.project)
         self.repairs=[]
         self.data=datasets_for(self.root,self.project,self.repairs)
         self.asset_hashes=check_assets()

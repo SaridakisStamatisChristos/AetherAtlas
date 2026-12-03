@@ -1,0 +1,157 @@
+"""Safe project revisions, explicit imports and portable workspace packaging."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import os
+import threading
+import zipfile
+from pathlib import Path
+
+from .project import AtlasError, MAX_DATA, MAX_JSON, Project, atomic_write, canonical, fail, file_sha, local_path, read_json, sha, unique_pairs
+from .scene import Atlas
+from .geo import load_features
+
+
+class RevisionConflict(AtlasError):
+    pass
+
+
+class Workspace:
+    """One local workspace. Optimistic revision tokens and atomic write + last-good backup."""
+    def __init__(self,root):
+        self.root=Path(root).resolve()
+        if self.root.is_file():
+            self.root=self.root.parent
+        self.lock=threading.RLock()
+        self.atlas=Atlas(self.root)
+        self.raw_hash=file_sha(self.root/"project.json")
+
+    def snapshot(self):
+        with self.lock:
+            self.refresh()
+            return self.atlas,self.raw_hash
+
+    def refresh(self):
+        actual=file_sha(self.root/"project.json")
+        if actual!=self.raw_hash:
+            fresh=Atlas(self.root)
+            self.atlas=fresh
+            self.raw_hash=actual
+
+    def save(self,value,expected):
+        with self.lock:
+            self.refresh()
+            if expected!=self.raw_hash:
+                raise RevisionConflict("stale revision: reload before writing")
+            new=Atlas(self.root,value)
+            previous=(self.root/"project.json").read_bytes()
+            # Detect changes made by another editor during validation.
+            if file_sha(self.root/"project.json")!=expected:
+                raise RevisionConflict("workspace changed during validation")
+            backup=local_path(self.root,"project.last-good.json",exists=False)
+            atomic_write(backup,previous)
+            data=canonical(new.project)
+            atomic_write(self.root/"project.json",data)
+            self.atlas=new
+            self.raw_hash=sha(data)
+            return self.atlas,self.raw_hash
+
+    def import_geojson(self,data,dataset_id,source_id,role,expected):
+        if len(data)>MAX_DATA:
+            fail("import byte cap exceeded")
+        if not isinstance(data,bytes):
+            fail("import must be bytes")
+        with self.lock:
+            atlas,rev=self.snapshot()
+            if rev!=expected:
+                raise RevisionConflict("stale revision")
+            digest=sha(data)
+            rel="datasets/"+digest+".geojson"
+            target=local_path(self.root,rel,exists=False)
+            created=not target.exists()
+            if created:
+                atomic_write(target,data,overwrite=False)
+            elif file_sha(target)!=digest:
+                fail("content-addressed dataset collision")
+            try:
+                load_features(target)
+                doc=atlas.project.model_dump(mode="json")
+                doc["datasets"].append({"id":dataset_id,"path":rel,"sha256":digest,"source_ids":[source_id],"role":role})
+                return self.save(doc,expected)
+            except Exception:
+                if created:
+                    target.unlink(missing_ok=True)
+                raise
+
+    def import_csv(self,raw,scene_id,layer_id,id_field,value_field,source_id,expected):
+        if len(raw)>MAX_JSON:
+            fail("CSV byte cap exceeded")
+        with self.lock:
+            atlas,rev=self.snapshot()
+            if rev!=expected:
+                raise RevisionConflict("stale revision")
+            doc=atlas.project.model_dump(mode="json")
+            scene=next((x for x in doc["scenes"] if x["id"]==scene_id),None)
+            layer=next((x for x in scene["layers"] if x["id"]==layer_id),None) if scene else None
+            if layer is None or layer["type"]!="choropleth":
+                fail("CSV target must be an existing choropleth layer")
+            stream=io.StringIO(raw.decode("utf-8-sig"),newline="")
+            reader=csv.DictReader(stream)
+            fields=reader.fieldnames or []
+            if id_field not in fields or value_field not in fields or len(fields)!=len(set(fields)):
+                fail("CSV columns missing or duplicate")
+            result=[]
+            seen=set()
+            for row in reader:
+                if len(result)>=100000 or None in row:
+                    fail("CSV row cap or malformed row")
+                fid=row.get(id_field)
+                if not fid or fid in seen:
+                    fail("CSV feature id missing or duplicate")
+                seen.add(fid)
+                text=row.get(value_field)
+                if text is None:
+                    fail("CSV field missing")
+                try:
+                    value=None if not text.strip() else float(text)
+                except ValueError as exc:
+                    raise AtlasError(f"CSV invalid numeric value: {fid}") from exc
+                if value is not None and not math.isfinite(value):
+                    fail("CSV nonfinite value")
+                result.append({"feature_id":fid,"value":value})
+            layer["values"]=result
+            layer["source_ids"]=sorted(set(layer["source_ids"]+[source_id]))
+            return self.save(doc,expected)
+
+
+def package_workspace(root,out):
+    workspace=Workspace(root)
+    atlas,_=workspace.snapshot()
+    output=Path(out).resolve()
+    if output.exists():
+        fail("package output exists")
+    entries={"project.json":canonical(atlas.project)}
+    for d in atlas.project.datasets:
+        p=local_path(atlas.root,d.path)
+        data=p.read_bytes()
+        if sha(data)!=d.sha256:
+            fail("dataset changed while packaging")
+        entries[d.path]=data
+    if atlas.project.narration:
+        p=local_path(atlas.root,atlas.project.narration)
+        if p.stat().st_size>MAX_DATA:
+            fail("narration exceeds package cap")
+        entries[atlas.project.narration]=p.read_bytes()
+    if (atlas.root/"README.md").is_file():
+        entries["README.md"]=local_path(atlas.root,"README.md").read_bytes()
+    memory=io.BytesIO()
+    with zipfile.ZipFile(memory,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        for name,data in sorted(entries.items()):
+            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+            info.compress_type=zipfile.ZIP_DEFLATED
+            z.writestr(info,data)
+    atomic_write(output,memory.getvalue(),overwrite=False)
+    return output

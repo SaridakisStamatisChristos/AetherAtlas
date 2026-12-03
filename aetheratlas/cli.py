@@ -1,0 +1,172 @@
+"""Command-line entrypoint: the same core used by the local studio."""
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import json
+import os
+import platform
+import sys
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from .demo import EXAMPLES,create_example
+from .project import AtlasError, atomic_write, canonical, check_assets, fail
+from .render import render_frame
+from .scene import Atlas
+from .video import Cancelled,MissingTool,encoder_version,render_video
+from .workspace import Workspace,package_workspace
+
+
+def emit(value):
+    print(json.dumps(value,ensure_ascii=False,indent=2,default=str))
+
+
+def parser():
+    p=argparse.ArgumentParser(prog="aetheratlas",description="Offline cinematic geographic atlas studio")
+    p.add_argument("--debug",action="store_true")
+    sub=p.add_subparsers(dest="command",required=True)
+    sub.add_parser("doctor",help="verify runtime assets, Python, dependencies and FFmpeg")
+    new=sub.add_parser("new",help="create an editable example workspace")
+    new.add_argument("workspace")
+    new.add_argument("--template",choices=EXAMPLES,default="mediterranean-passages")
+    ex=sub.add_parser("examples")
+    ex.add_argument("action",choices=["list"])
+    data=sub.add_parser("data")
+    ds=data.add_subparsers(dest="data_command",required=True)
+    li=ds.add_parser("list")
+    li.add_argument("workspace",nargs="?")
+    imp=ds.add_parser("import")
+    imp.add_argument("workspace")
+    imp.add_argument("file",type=Path)
+    imp.add_argument("--id",required=True)
+    imp.add_argument("--source",required=True)
+    imp.add_argument("--role",choices=["modern-basemap","historical","illustrative","thematic"],default="illustrative")
+    csv=ds.add_parser("csv")
+    csv.add_argument("workspace")
+    csv.add_argument("file",type=Path)
+    csv.add_argument("--scene",required=True)
+    csv.add_argument("--layer",required=True)
+    csv.add_argument("--id-column",default="id")
+    csv.add_argument("--value-column",default="value")
+    csv.add_argument("--source",required=True)
+    for name in ("validate","render","inspect","preview","video","package"):
+        a=sub.add_parser(name)
+        a.add_argument("workspace")
+        if name in ("render","inspect"):
+            a.add_argument("--frame",type=int,default=0)
+            a.add_argument("--profile",choices=["native","draft","hd"],default="native")
+        if name=="render":
+            a.add_argument("--format",choices=["png","svg"],default="png")
+            a.add_argument("--out",type=Path,required=True)
+            a.add_argument("--overwrite",action="store_true")
+        if name=="inspect":
+            a.add_argument("--json",action="store_true")
+        if name=="validate":
+            a.add_argument("--strict",action="store_true")
+        if name=="preview":
+            a.add_argument("--port",type=int,default=8765)
+        if name=="video":
+            a.add_argument("--profile",choices=["native","draft","hd"],default="draft")
+            a.add_argument("--workers",type=int,default=1)
+            a.add_argument("--resume",action="store_true")
+            a.add_argument("--overwrite",action="store_true")
+        if name=="package":
+            a.add_argument("--out",type=Path,required=True)
+    return p
+
+
+def execute(args):
+    cmd=args.command
+    if cmd=="doctor":
+        import skia,shapely,pyproj
+        from .render import font_supported
+        from .geo import project_xy
+        report={"python":platform.python_version(),"platform":platform.platform(),
+                "dependencies":{m:importlib.metadata.version(m) for m in ("aetheratlas","skia-python","shapely","pyproj","pydantic","fonttools")},
+                "assets":check_assets(),"greek_glyphs":font_supported("Αθήνα","sans") and font_supported("Αθήνα","serif"),
+                "projection_sample":project_xy(1,0,"mercator"),"ffmpeg":encoder_version(),"cwd_writable":os.access(Path.cwd(),os.W_OK)}
+        emit(report)
+    elif cmd=="new":
+        print(create_example(args.workspace,args.template))
+    elif cmd=="examples":
+        emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
+    elif cmd=="data":
+        if args.data_command=="list":
+            if args.workspace:
+                a=Atlas(args.workspace)
+                emit([d.model_dump(mode="json") for d in a.project.datasets])
+            else:
+                emit(check_assets())
+        else:
+            from .project import MAX_DATA,MAX_JSON
+            cap=MAX_DATA if args.data_command=="import" else MAX_JSON
+            if args.file.stat().st_size>cap:
+                fail("input file exceeds byte limit")
+            store=Workspace(args.workspace)
+            _,rev=store.snapshot()
+            if args.data_command=="import":
+                a,rev=store.import_geojson(args.file.read_bytes(),args.id,args.source,args.role,rev)
+            else:
+                a,rev=store.import_csv(args.file.read_bytes(),args.scene,args.layer,args.id_column,args.value_column,args.source,rev)
+            emit({"revision":rev,"project":a.project.id})
+    elif cmd=="validate":
+        a=Atlas(args.workspace)
+        evidence=[]
+        for scene in a.project.scenes:
+            for frame in sorted({scene.start_frame,scene.end_frame-1}):
+                s=a.compile(frame,"draft")
+                evidence.append(s.metadata)
+        emit({"valid":True,"project_sha256":a.project_hash,"geometry_repairs":a.repairs,"frames_checked":evidence})
+    elif cmd in ("render","inspect"):
+        a=Atlas(args.workspace)
+        s=a.compile(args.frame,args.profile)
+        if cmd=="inspect":
+            emit(s.metadata)
+        else:
+            atomic_write(args.out,render_frame(s.display,args.format),overwrite=args.overwrite)
+            emit({"output":str(args.out),**s.metadata})
+    elif cmd=="video":
+        def report(done,total):
+            if done==total or done%24==0:
+                print(f"{done}/{total} frames submitted",file=sys.stderr,flush=True)
+        out,manifest=render_video(args.workspace,args.profile,workers=args.workers,resume=args.resume,overwrite=args.overwrite,progress=report)
+        emit({"output":str(out),"segment":manifest})
+    elif cmd=="package":
+        print(package_workspace(args.workspace,args.out))
+    elif cmd=="preview":
+        import uvicorn
+        from .studio import create_app
+        if not 1024<=args.port<=65535:
+            fail("port outside permitted local range")
+        uvicorn.run(create_app(args.workspace,args.port),host="127.0.0.1",port=args.port)
+
+
+def main(argv=None):
+    args=parser().parse_args(argv)
+    try:
+        execute(args)
+        return 0
+    except (KeyboardInterrupt,Cancelled):
+        print("Interrupted",file=sys.stderr)
+        return 130
+    except (MissingTool,ImportError,FileNotFoundError) as exc:
+        if args.debug:
+            raise
+        print(f"Dependency/data: {exc}",file=sys.stderr)
+        return 3
+    except (AtlasError,ValidationError,ValueError) as exc:
+        if args.debug:
+            raise
+        print(f"Validation: {exc}",file=sys.stderr)
+        return 2
+    except (OSError,RuntimeError) as exc:
+        if args.debug:
+            raise
+        print(f"I/O or rendering failure: {exc}",file=sys.stderr)
+        return 4
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
