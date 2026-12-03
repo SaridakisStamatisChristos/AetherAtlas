@@ -36,6 +36,31 @@ def parser():
     cache=sub.add_parser("cache",help="explicit generated video cache maintenance")
     cache.add_argument("action",choices=["purge"])
     cache.add_argument("workspace")
+    terrain=sub.add_parser("terrain",help="offline GeoTIFF terrain and bathymetry")
+    ts=terrain.add_subparsers(dest="terrain_command",required=True)
+    tp=ts.add_parser("prepare")
+    tp.add_argument("source",type=Path)
+    tp.add_argument("destination",type=Path)
+    tp.add_argument("--license",required=True)
+    tp.add_argument("--locator",required=True)
+    tp.add_argument("--datum",required=True)
+    tp.add_argument("--unit",choices=["m","ft"],default="m")
+    tp.add_argument("--kind",choices=["elevation","bathymetry"],default="elevation")
+    tp.add_argument("--positive-down",action="store_true")
+    tv=ts.add_parser("verify")
+    tv.add_argument("root",type=Path)
+    tr=ts.add_parser("render")
+    tr.add_argument("root",type=Path)
+    tr.add_argument("--out",type=Path,required=True)
+    tr.add_argument("--epsg",type=int,required=True)
+    tr.add_argument("--bounds",type=float,nargs=4,required=True)
+    tr.add_argument("--width",type=int,default=960)
+    tr.add_argument("--height",type=int,default=540)
+    tr.add_argument("--resampling",choices=["nearest","bilinear"],default="bilinear")
+    tr.add_argument("--azimuth",type=float,default=315.)
+    tr.add_argument("--elevation",type=float,default=45.)
+    tr.add_argument("--no-shade",action="store_true")
+    tr.add_argument("--contours",type=float,nargs="*",default=[])
     pack=sub.add_parser("pack",help="prepare, verify and install pinned local Natural Earth data")
     ps=pack.add_subparsers(dest="pack_command",required=True)
     ps.add_parser("list")
@@ -126,6 +151,14 @@ def execute(args):
         emit({name:{"title":v[0],"theme":v[1],"seconds":v[2],"portrait":v[3]} for name,v in EXAMPLES.items()})
     elif cmd=="cache":
         emit({"purged_bytes":purge_cache(args.workspace)})
+    elif cmd=="terrain":
+        from .terrain import prepare,verify,render
+        if args.terrain_command=="prepare":
+            emit(prepare(args.source,args.destination,license=args.license,locator=args.locator,datum=args.datum,unit=args.unit,kind=args.kind,positive_down=args.positive_down))
+        elif args.terrain_command=="verify":
+            emit(verify(args.root))
+        else:
+            emit(render(args.root,args.out,epsg=args.epsg,bounds=args.bounds,width=args.width,height=args.height,resampling=args.resampling,azimuth=args.azimuth,elevation=args.elevation,shade=not args.no_shade,levels=args.contours))
     elif cmd=="pack":
         from .packs import CATALOG,prepare,verify,install
         if args.pack_command=="list":

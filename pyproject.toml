@@ -13,6 +13,7 @@ dependencies = [
   "fonttools==4.59.0", "fastapi==0.115.14", "uvicorn==0.34.3"
 ]
 [project.optional-dependencies]
+terrain = ["rasterio==1.4.3"]
 dev = ["pytest==8.4.1", "hypothesis==6.135.20", "httpx==0.28.1", "ruff==0.12.2", "mypy==1.16.1", "playwright==1.53.0", "build==1.2.2.post1"]
 [project.scripts]
 aetheratlas = "aetheratlas.cli:main"
