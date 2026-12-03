@@ -334,6 +334,13 @@ class Overlay(StrictModel):
     start_frame: int = Field(ge=0)
     end_frame: int = Field(gt=0)
     source_ids: list[Slug] = Field(default_factory=list)
+    animation_origin_frame: int | None = Field(default=None,ge=0)
+
+    @model_validator(mode="after")
+    def animation_origin(self):
+        if self.animation_origin_frame is not None and (self.type!="source-card" or self.animation_origin_frame>self.start_frame):
+            fail("source-card animation origin must precede or equal overlay start")
+        return self
 
 
 class Event(StrictModel):

@@ -62,7 +62,7 @@ def split_project(project:Project,scene_id:str,cut:int,new_id:str)->Project:
         part.id=id
         part.start_frame=start
         part.end_frame=end
-        part.overlays=[o.model_copy(update={"start_frame":max(start,o.start_frame),"end_frame":min(end,o.end_frame)})
+        part.overlays=[o.model_copy(update={"start_frame":max(start,o.start_frame),"end_frame":min(end,o.end_frame),**({"animation_origin_frame":o.animation_origin_frame if o.animation_origin_frame is not None else o.start_frame} if o.type=="source-card" else {})})
                        for o in source.overlays if o.start_frame<end and o.end_frame>start]
         part.tracks=[]
         for t in source.tracks:

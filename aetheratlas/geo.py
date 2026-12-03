@@ -405,14 +405,19 @@ class Camera:
         return affinity.affine_transform(g,[self.scale*c,self.scale*s,self.scale*s,-self.scale*c,x,y])
 
 
-def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None,projected_center=None):
-    w,s,e,n=spec.extent
+@lru_cache(maxsize=128)
+def projected_envelope(kind,meridian,extent):
+    w,s,e,n=extent
     boundary=densify([(w,s),(e,s),(e,n),(w,n),(w,s)],0.5)
-    pts=[project_xy(x,y,spec.projection,spec.central_meridian) for x,y in boundary]
-    xmin,xmax=min(x for x,y in pts),max(x for x,y in pts)
-    ymin,ymax=min(y for x,y in pts),max(y for x,y in pts)
+    pts=[project_xy(x,y,kind,meridian) for x,y in boundary]
+    return min(x for x,y in pts),max(x for x,y in pts),min(y for x,y in pts),max(y for x,y in pts)
+
+
+def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None,projected_center=None,plate_bottom=None):
+    w,s,e,n=spec.extent
+    xmin,xmax,ymin,ymax=projected_envelope(spec.projection,spec.central_meridian,tuple(spec.extent))
     left,right=width*.05,width*.95
-    top,bottom=(height*.19,height*.70) if height>width else (height*.19,height*.83)
+    top,bottom=height*.19,height*(plate_bottom if plate_bottom is not None else .70 if height>width else .83)
     angle=math.radians(rotation)
     spanx,spany=xmax-xmin,ymax-ymin
     rx=abs(math.cos(angle))*spanx+abs(math.sin(angle))*spany

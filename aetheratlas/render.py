@@ -95,26 +95,40 @@ def font(kind):
     return f.getGlyphSet(),f.getBestCmap(),f["head"].unitsPerEm,f["hmtx"].metrics
 
 
+def glyph_for(char,kind):
+    for name in (kind,"serif" if kind=="sans" else "sans"):
+        glyphs,cmap,upem,metrics=font(name)
+        if ord(char) in cmap:
+            return glyphs,cmap[ord(char)],upem,metrics
+    glyphs,cmap,upem,metrics=font(kind)
+    return glyphs,cmap.get(0xFFFD,".notdef"),upem,metrics
+
+
 def font_supported(text,kind="sans"):
-    return all(ord(c) in font(kind)[1] for c in unicodedata.normalize("NFC",text))
+    return all(ord(c) in font(kind)[1] or ord(c) in font("serif" if kind=="sans" else "sans")[1]
+               for c in unicodedata.normalize("NFC",text))
 
 
 def text_width(text,size,kind="sans"):
-    glyphs,cmap,upem,metrics=font(kind)
-    return sum(metrics[cmap.get(ord(c),".notdef")][0] for c in unicodedata.normalize("NFC",text))*size/upem
+    total=0.
+    for char in unicodedata.normalize("NFC",text):
+        _,glyph,upem,metrics=glyph_for(char,kind)
+        total+=metrics[glyph][0]*size/upem
+    return total
 
 
 @lru_cache(maxsize=4096)
 def text_outline(text,size,kind):
-    glyphs,cmap,upem,metrics=font(kind)
-    pen=SVGPathPen(glyphs,ntos=num)
-    scale=size/upem
+    commands=[]
     x=0.
     for char in unicodedata.normalize("NFC",text):
-        glyph=cmap.get(ord(char),".notdef")
+        glyphs,glyph,upem,metrics=glyph_for(char,kind)
+        scale=size/upem
+        pen=SVGPathPen(glyphs,ntos=num)
         glyphs[glyph].draw(TransformPen(pen,(scale,0,0,-scale,x,0)))
+        commands.append(pen.getCommands())
         x+=metrics[glyph][0]*scale
-    return pen.getCommands()
+    return "".join(commands)
 
 
 def text(x,y,value,size,color,kind="sans",anchor="start"):

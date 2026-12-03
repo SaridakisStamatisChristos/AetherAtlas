@@ -80,7 +80,9 @@ def create_example(root,template="mediterranean-passages",*,seconds=None):
         tracks.append({"target":"history.year","keys":[{"frame":0,"value":1894.,"easing":"step"},
                       {"frame":frames//3,"value":1896.,"easing":"step"},{"frame":2*frames//3,"value":2004.,"easing":"step"}]})
         overlays=[{"id":"caption","type":"caption","text":"Modern physical geography · historical events cited to IOC","start_frame":0,"end_frame":frames,
-                   "source_ids":["ioc-history","ioc-return"]}]
+                   "source_ids":["ioc-history","ioc-return"]},
+                  {"id":"source-note","type":"source-card","text":"IOC founded 1894; Athens Games in 1896 and 2004.",
+                   "start_frame":0,"end_frame":frames,"source_ids":["ioc-history","ioc-return"]}]
     elif template in ("mediterranean-passages","trade-network"):
         layers.append({"id":"cities","type":"points","status":"documented","source_ids":["places"],"points":CITIES})
         route=[CITIES[i]["coordinates"] for i in (1,2,0,3)]
@@ -90,9 +92,6 @@ def create_example(root,template="mediterranean-passages",*,seconds=None):
         if template=="trade-network":
             markers=[dict(c,value=v) for c,v in zip(CITIES,[12,25,5,0,9])]
             layers.append({"id":"exchange","type":"symbols","points":markers,"source_ids":["illustration"],"unit":"fictional units","max_value":25.0})
-        if template=="archival-dossier":
-            overlays[0]["type"]="source-card"
-            overlays[0]["text"]="Editorial plate • coordinates from Natural Earth; authored connections"
     else:
         if template=="world-seam-and-holes":
             map_spec={"extent":[-180,-75,180,85],"projection":"equal-earth","central_meridian":0}

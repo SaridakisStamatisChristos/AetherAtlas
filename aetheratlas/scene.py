@@ -12,7 +12,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress
-from .history import active, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
+from .history import active, eased, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
 
@@ -62,6 +62,7 @@ class Atlas:
         self.sources={s.id:s for s in self.project.sources}
         self.datasets={d.id:d for d in self.project.datasets}
         self._projection_cache=OrderedDict()
+        self._grid_cache=OrderedDict()
         self._cache_lock=RLock()
         self._validate_history()
 
@@ -111,6 +112,29 @@ class Atlas:
             self._projection_cache[key]=(result,weight)
             return result
 
+    def graticule(self,kind,meridian,interval,tolerance):
+        key=(kind,meridian,interval,tolerance)
+        with self._cache_lock:
+            if key in self._grid_cache:
+                self._grid_cache.move_to_end(key)
+                return self._grid_cache[key]
+            result=[]
+            count=0
+            for axis,values in (("lon",range(-180,181,interval)),("lat",range(-80,81,interval))):
+                for v in values:
+                    if axis=="lon" and v in (-180,180):
+                        continue
+                    coords=[(v,y) for y in range(-90,91,5)] if axis=="lon" else [(x,v) for x in range(-180,181,5)]
+                    pieces=tuple(project_geometry(LineString(coords),kind,meridian,tolerance))
+                    count+=sum(int(get_num_coordinates(g)) for g in pieces)
+                    if count>250000:
+                        fail("graticule exceeds projected vertex budget")
+                    result.append((axis,v,pieces))
+            self._grid_cache[key]=tuple(result)
+            while len(self._grid_cache)>4:
+                self._grid_cache.popitem(last=False)
+            return self._grid_cache[key]
+
     def compile(self,frame,profile="native",*,transparent=False):
         p=self.project
         scene,year,tracks=state(p,frame)
@@ -125,11 +149,11 @@ class Atlas:
         elif profile!="native":
             fail("unknown render profile")
         kind,meridian=scene.map.projection,scene.map.central_meridian
+        theme=THEMES[settings.theme]
         camera=fit_camera(scene.map,width,height,tracks.get("camera.zoom",1),tracks.get("camera.rotation",0),
-                          projected_center=camera_center(scene,frame))
+                          projected_center=camera_center(scene,frame),plate_bottom=.70 if theme.plate=="card" else None)
         # Bucket downward: at most 0.5 px sampled projected chord deviation.
         tolerance=2.0**math.floor(math.log2(.5/camera.scale))
-        theme=THEMES[settings.theme]
         k=min(width,height)/540
         x0,y0,x1,y1=camera.left,camera.top,camera.right,camera.bottom
         clip=box(x0,y0,x1,y1)
@@ -156,22 +180,35 @@ class Atlas:
         # Geographic graticule: real lon/lat lines, transformed and clipped.
         w,s,e,n=scene.map.extent
         interval=30 if e-w>100 else 10 if e-w>45 else 5 if e-w>15 else 2
-        for lon in range(-180,181,interval):
-            if lon in (-180,180):
-                continue
-            g=LineString([(lon,lat) for lat in range(-90,91,5)])
-            for pp in project_geometry(g,kind,meridian,tolerance):
+        grid_labels=[]
+        for axis,v,pieces in self.graticule(kind,meridian,interval,tolerance):
+            candidates=[]
+            for pp in pieces:
+                a,b,c,d=pp.bounds
+                if c<xmin or a>xmax or d<ymin or b>ymax:
+                    continue
                 q=camera.geometry(pp).intersection(clip)
-                if not q.is_empty:
-                    plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
-        for lat in range(-80,81,interval):
-            g=LineString([(lon,lat) for lon in range(-180,181,5)])
-            for pp in project_geometry(g,kind,meridian,tolerance):
-                q=camera.geometry(pp).intersection(clip)
-                if not q.is_empty:
-                    plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
+                if q.is_empty:
+                    continue
+                plate.append(path(geometry_path(q),stroke=theme.grid,sw=.5*k,opacity=".65"))
+                for part in parts(q):
+                    if part.geom_type=="LineString":
+                        for x,y in (part.coords[0],part.coords[-1]):
+                            if (axis=="lon" and abs(y-y1)<.01) or (axis=="lat" and abs(x-x0)<.01):
+                                candidates.append((x,y))
+            if candidates:
+                x,y=min(candidates,key=lambda p:(p[0],p[1]))
+                suffix=("E" if v>0 else "W") if axis=="lon" else ("N" if v>0 else "S")
+                label=f"{abs(v)}°"+(suffix if v else "")
+                grid_labels.append((axis,x,y,label))
+        claim_keys=sorted({(l.id,v.claim_group or v.entity_id,v.status) for l in scene.layers if l.type=="claim" for v in l.versions})
+        claim_styles={key:(theme.palette[i%len(theme.palette)],1 if i//len(theme.palette)%2==0 else -1,5+2*(i//(2*len(theme.palette))%3))
+                      for i,key in enumerate(claim_keys)}
+        claim_legend={}
+        if len(claim_keys)>len(theme.palette)*6:
+            warnings.append("claim style combinations repeat; refer to claim IDs and companion legend")
 
-        def draw_geom(g,fill,stroke,layerid,featureid,label="",hatched=False,priority=0,alpha=1.0,selectable=True):
+        def draw_geom(g,fill,stroke,layerid,featureid,label="",hatched=False,priority=0,alpha=1.0,selectable=True,hatch_style=None):
             group_start=len(plate)
             a,b,c,d=g.bounds
             if c<xmin or a>xmax or d<ymin or b>ymax:
@@ -188,10 +225,13 @@ class Atlas:
                     if hatched and piece.geom_type=="Polygon":
                         # Actual intersection of diagonal hatch segments, not fake geometry.
                         a,b,c,d2=piece.bounds
-                        step=max(6*k,1)
-                        for offset in range(math.floor((a+b)/step),math.ceil((c+d2)/step)+1):
+                        slope,spacing=hatch_style or (-1,6)
+                        step=max(spacing*k,1)
+                        low=min(b-slope*a,b-slope*c,d2-slope*a,d2-slope*c)
+                        high=max(b-slope*a,b-slope*c,d2-slope*a,d2-slope*c)
+                        for offset in range(math.floor(low/step),math.ceil(high/step)+1):
                             v=offset*step
-                            hatch=LineString([(a,v-a),(c,v-c)]).intersection(piece)
+                            hatch=LineString([(a,v+slope*a),(c,v+slope*c)]).intersection(piece)
                             if not hatch.is_empty:
                                 plate.append(path(geometry_path(hatch),stroke=stroke,sw=.65*k,opacity=".55"))
                 if selectable:
@@ -246,10 +286,13 @@ class Atlas:
                         add_dataset_sources(ghost.dataset)
                         source_ids.update(ghost.source_ids)
                         geoms=next(gs for fid,_,gs in self.projected(ghost.dataset,kind,meridian,tolerance) if fid==ghost.feature_id)
+                        style=claim_styles.get((layer.id,ghost.claim_group or ghost.entity_id,ghost.status))
+                        if style:
+                            claim_legend[(layer.id,ghost.claim_group or ghost.entity_id,ghost.status)]=style
                         for g in geoms:
-                            draw_geom(g,theme.palette[1],theme.accent,layer.id,ghost.version_id,"",
+                            draw_geom(g,style[0] if style else theme.palette[1],theme.ink if style else theme.accent,layer.id,ghost.version_id,"",
                                       ghost.status in QUALIFIED or layer.type=="claim",3,
-                                      alpha=1-transition["progress"],selectable=False)
+                                      alpha=1-transition["progress"],selectable=False,hatch_style=style[1:] if style else None)
                 missing=sorted({v.entity_id for v in layer.versions}-{v.entity_id for v in versions})
                 if missing:
                     warnings.append(f"{layer.id}: no known snapshot for {', '.join(missing)} at {year_text(year)}")
@@ -262,9 +305,12 @@ class Atlas:
                     geoms=next(gs for fid,_,gs in self.projected(version.dataset,kind,meridian,tolerance) if fid==version.feature_id)
                     unchanged=transition and any(v.version_id==version.version_id for v in active(layer.versions,transition["from_year"]))
                     alpha=transition["progress"] if transition and not unchanged else 1.0
+                    style=claim_styles.get((layer.id,version.claim_group or version.entity_id,version.status))
+                    if style:
+                        claim_legend[(layer.id,version.claim_group or version.entity_id,version.status)]=style
                     for g in geoms:
-                        draw_geom(g,theme.palette[1],theme.accent,layer.id,version.version_id,version.entity_id,
-                                  version.status in QUALIFIED or layer.type=="claim",3,alpha=alpha,selectable=alpha>0)
+                        draw_geom(g,style[0] if style else theme.palette[1],theme.ink if style else theme.accent,layer.id,version.version_id,version.entity_id,
+                                  version.status in QUALIFIED or layer.type=="claim",3,alpha=alpha,selectable=alpha>0,hatch_style=style[1:] if style else None)
             elif layer.type=="route":
                 statuses.add(layer.status)
                 step=min(100000.,max(1.,math.sqrt(8*6371000*tolerance)))
@@ -379,12 +425,28 @@ class Atlas:
             if not placed:
                 hidden.append(fid)
 
+        # Secondary graticule labels never cover city/feature labels or scale.
+        visible_grid=[]
+        for axis,x,y,label in grid_labels:
+            size=7.5*k
+            tw=text_width(label,size)
+            xx=x-tw/2 if axis=="lon" else x0+4*k
+            yy=y1-3*k if axis=="lon" else y+size*.35
+            bound=(xx-2*k,yy-size-2*k,xx+tw+2*k,yy+2*k)
+            if not (x0<=bound[0] and y0<=bound[1] and bound[2]<=x1 and bound[3]<=y1):
+                continue
+            if any(not (bound[2]<a or bound[0]>c or bound[3]<b or bound[1]>d) for a,b,c,d in occupied):
+                continue
+            occupied.append(bound)
+            cartography.extend([rect(bound[0],bound[1],bound[2]-bound[0],bound[3]-bound[1],theme.paper,opacity=".87"),
+                                text(xx,yy,label,size,theme.muted)])
+            visible_grid.append(label)
         plate.extend(cartography)
         surface.append('<g clip-path="url(#plate-clip)">'+"".join(plate)+"</g>")
         surface.append(rect(x0,y0,x1-x0,y1-y0,"none",theme.coast,.9*k))
         if theme.plate=="double":
             surface.append(rect(x0-3*k,y0-3*k,x1-x0+6*k,y1-y0+6*k,"none",theme.coast,.4*k))
-        if height>width:
+        if height>width and theme.plate!="card":
             py=height*.735
             surface.append(line(x0,py,x1,py,theme.coast,.7*k))
             surface.append(text(x0,py+20*k,"FIELD NOTES / "+scene.id.upper(),10*k,theme.accent))
@@ -396,6 +458,34 @@ class Atlas:
                 surface.append(text(x0+15*k,yy,name,ns,theme.ink,theme.font))
                 tag,ts=fit_text(typ.upper()+" · "+status.upper(),8*k,(x1-x0)*.32,"sans",6*k)
                 surface.append(text(x1,yy,tag,ts,theme.muted,anchor="end"))
+        # A dedicated source-note strip stays outside the geographic viewport.
+        # Motion is frame-addressed, not a mutable animation state.
+        source_card=next((o for o in scene.overlays if o.type=="source-card" and o.start_frame<=frame<o.end_frame),None)
+        card_info=None
+        if theme.plate=="card" and not transparent:
+            top,bottom=height*.722,height*.842
+            definitions.append(f'<clipPath id="source-note-clip">{rect(x0,top,x1-x0,bottom-top,"white")}</clipPath>')
+            origin=(source_card.animation_origin_frame if source_card.animation_origin_frame is not None else source_card.start_frame) if source_card else frame
+            phase=eased(min(1.,(frame-origin+1)/max(1,settings.fps//2)),"cubic") if source_card else 1.
+            h=bottom-top-6*k
+            cy=top+3*k-(1-phase)*h
+            accent=theme.accent
+            body=source_card.text if source_card else "Modern physical geography · editorial illustration"
+            note=[]
+            note.append(rect(x0+3*k,cy+3*k,x1-x0-6*k,h,"#000000",opacity=".12"))
+            note.append(rect(x0,cy,x1-x0-5*k,h,theme.paper,theme.coast,.55*k))
+            note.append(rect(x0,cy,3*k,h,accent))
+            note.append(text(x0+11*k,cy+min(h*.28,12*k),"EDITORIAL SOURCE NOTE",8.5*k,accent))
+            value,vs=fit_text(body,14*k,x1-x0-25*k,theme.font,8*k)
+            if value!=body:
+                warnings.append("full editorial source note retained in metadata")
+            note.append(text(x0+11*k,cy+h*.63,value,vs,theme.ink,theme.font))
+            refs=", ".join(source_card.source_ids) if source_card else "natural geography reference"
+            refs,rs=fit_text("Source IDs: "+refs,8*k,x1-x0-25*k,"sans",6*k)
+            note.append(text(x0+11*k,cy+h*.89,refs,rs,theme.muted))
+            surface.append('<g clip-path="url(#source-note-clip)">'+"".join(note)+"</g>")
+            if source_card:
+                card_info={"id":source_card.id,"text":source_card.text,"source_ids":source_card.source_ids,"phase":phase}
         # Deliberate editorial hierarchy independent of map coordinates.
         title=next((o.text for o in scene.overlays if o.type=="title" and o.start_frame<=frame<o.end_frame),p.title)
         for overlay in scene.overlays:
@@ -419,19 +509,23 @@ class Atlas:
         surface.append(text(x0,height*.86,qualifier,qs,theme.accent))
         legend=" • ".join(legends) or " • ".join(map_ids) or "Authored map plate"
         legend,ls=fit_text(legend,10*k,x1-x0,"sans",8*k)
-        if swatches:
+        claim_entries=[{"layer":key[0],"group":key[1],"status":key[2],"fill":style[0],"slope":style[1],"spacing":style[2]}
+                       for key,style in sorted(claim_legend.items())]
+        display_swatches=[(color,lab,None) for color,lab in swatches]+[(v["fill"],v["group"]+" · "+v["status"],v["slope"]) for v in claim_entries]
+        if display_swatches:
             surface.append(text(x0,height*.883,legend,ls,theme.ink))
             xx=x0
             sy=height*.902
-            for color,lab in swatches:
+            for color,lab,hatch in display_swatches:
                 tw=text_width(lab,8*k)
                 if xx+tw+16*k>x1:
                     warnings.append("legend swatches exceed available width; full classification in metadata")
                     break
                 surface.append(rect(xx,sy-7*k,9*k,8*k,color or theme.paper,theme.coast,.5*k))
-                if color is None:
+                if color is None or hatch is not None:
                     for n in range(3):
-                        surface.append(line(xx+n*3*k,sy,xx+(n+1)*3*k,sy-7*k,theme.coast,.4*k))
+                        left,right=xx+n*3*k,xx+(n+1)*3*k
+                        surface.append(line(left,sy if hatch!=1 else sy-7*k,right,sy-7*k if hatch!=1 else sy,theme.ink,.4*k))
                 surface.append(text(xx+12*k,sy,lab,8*k,theme.ink))
                 xx+=tw+22*k
         else:
@@ -439,7 +533,7 @@ class Atlas:
         caption=next((o.text for o in scene.overlays if o.type in ("caption","source-card") and o.start_frame<=frame<o.end_frame),"")
         if active_events:
             caption=" · ".join(e["title"]+" ("+year_text(e["year"])+")" for e in active_events)
-        if caption and not swatches:
+        if caption and not display_swatches:
             caption,cs=fit_text(caption,10*k,x1-x0,"sans",8*k)
             surface.append(text(x0,height*.909,caption,cs,theme.ink))
         elif caption:
@@ -459,8 +553,8 @@ class Atlas:
         metadata={"project":p.id,"frame":frame,"scene":scene.id,"year":year,"year_label":year_text(year),
                   "source_ids":sorted(source_ids),"sources":[self.sources[s].model_dump(mode="json") for s in sorted(source_ids)],
                   "statuses":sorted(statuses),"selected_versions":selected_versions,"transition_artwork":transition,
-                  "active_events":active_events,"classification_legend":swatches,
-                  "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
+                  "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
+                  "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"locked":l.locked,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
                   "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,

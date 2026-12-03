@@ -1,1 +1,228 @@
-{"datasets":[{"id":"base","path":"datasets/land.geojson","role":"modern-basemap","sha256":"9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9","source_ids":["natural-earth"]}],"id":"archival-dossier","narration":null,"scenes":[{"end_frame":480,"events":[{"coordinates":null,"id":"foundation","notes":"","source_ids":["ioc-history"],"status":"documented","title":"The IOC is founded","year":1894},{"coordinates":[23.731375,37.985272],"id":"first-games","notes":"Modern city location; no historical site boundaries reconstructed.","source_ids":["ioc-history","places"],"status":"documented","title":"First modern Olympic Games in Athens","year":1896},{"coordinates":[23.731375,37.985272],"id":"return","notes":"","source_ids":["ioc-return","places"],"status":"documented","title":"Olympic Games return to Athens","year":2004}],"id":"opening","layers":[{"bins":[],"classes":5,"classification":"manual","dataset":"base","id":"land","label":"","max_value":null,"mode":"geodesic","points":[],"progress":1.0,"role":"modern-basemap","route":[],"source_ids":[],"status":"illustrative","type":"geometry","unit":"","values":[],"versions":[],"visible":true}],"map":{"central_meridian":0.0,"extent":[12.0,30.0,34.0,46.0],"projection":"equirectangular"},"overlays":[{"end_frame":480,"id":"caption","source_ids":["ioc-history","ioc-return"],"start_frame":0,"text":"Modern physical geography · historical events cited to IOC","type":"caption"}],"snapshot_fade_frames":0,"start_frame":0,"tracks":[{"keys":[{"easing":"step","frame":0,"value":1894.0},{"easing":"step","frame":160,"value":1896.0},{"easing":"step","frame":320,"value":2004.0}],"target":"history.year"},{"keys":[{"easing":"linear","frame":0,"value":1.18},{"easing":"smoothstep","frame":479,"value":1.0}],"target":"camera.zoom"}],"year":1}],"schema_version":1,"settings":{"fps":24,"frames":480,"height":1080,"seed":42,"theme":"editorial-dossier","width":1920},"sources":[{"accessed":"","author":"Natural Earth","id":"natural-earth","locator":"https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_110m_land.geojson","notes":"Modern physical land; not historical or political boundaries.","page":"","published":"","rights":"public domain","title":"Natural Earth 1:110m land · v5.1.2"},{"accessed":"","author":"Natural Earth","id":"places","locator":"https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_110m_populated_places.geojson","notes":"Coordinates extracted from source blob 7e6a4ef960d752f810a1365b73d4283b8eb6f0b9; modern geographic reference.","page":"","published":"","rights":"public domain","title":"Natural Earth populated places · v5.1.2"},{"accessed":"","author":"","id":"illustration","locator":"README.md","notes":"All routes, quantities, polity names and boundaries in this illustrative layer are fictional.","page":"","published":"","rights":"original example","title":"Original Atlas illustration · NOT historical evidence"},{"accessed":"2026-12-03","author":"International Olympic Committee","id":"ioc-history","locator":"https://www.olympics.com/ioc/history","notes":"IOC foundation in 1894 and first modern Games in Athens in 1896; no archival image or text reproduced.","page":"","published":"","rights":"citation only; original factual summary","title":"International Olympic Committee · History of the IOC"},{"accessed":"2026-12-03","author":"International Olympic Committee","id":"ioc-return","locator":"https://www.olympics.com/ioc/news/athens-1896-the-renewal-of-an-ancient-tradition","notes":"Athens hosted the modern Olympic Games in 1896 and again in 2004.","page":"","published":"","rights":"citation only; original factual summary","title":"IOC · Athens 1896: the renewal of an ancient tradition"}],"title":"Athens and the modern Olympic revival"}
+{
+  "datasets": [
+    {
+      "id": "base",
+      "path": "datasets/land.geojson",
+      "role": "modern-basemap",
+      "sha256": "9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9",
+      "source_ids": [
+        "natural-earth"
+      ]
+    }
+  ],
+  "id": "archival-dossier",
+  "narration": null,
+  "scenes": [
+    {
+      "end_frame": 480,
+      "events": [
+        {
+          "coordinates": null,
+          "id": "foundation",
+          "notes": "",
+          "source_ids": [
+            "ioc-history"
+          ],
+          "status": "documented",
+          "title": "The IOC is founded",
+          "year": 1894
+        },
+        {
+          "coordinates": [
+            23.731375,
+            37.985272
+          ],
+          "id": "first-games",
+          "notes": "Modern city location; no historical site boundaries reconstructed.",
+          "source_ids": [
+            "ioc-history",
+            "places"
+          ],
+          "status": "documented",
+          "title": "First modern Olympic Games in Athens",
+          "year": 1896
+        },
+        {
+          "coordinates": [
+            23.731375,
+            37.985272
+          ],
+          "id": "return",
+          "notes": "",
+          "source_ids": [
+            "ioc-return",
+            "places"
+          ],
+          "status": "documented",
+          "title": "Olympic Games return to Athens",
+          "year": 2004
+        }
+      ],
+      "id": "opening",
+      "layers": [
+        {
+          "bins": [],
+          "classes": 5,
+          "classification": "manual",
+          "dataset": "base",
+          "id": "land",
+          "label": "",
+          "max_value": null,
+          "mode": "geodesic",
+          "points": [],
+          "progress": 1,
+          "role": "modern-basemap",
+          "route": [],
+          "source_ids": [],
+          "status": "illustrative",
+          "type": "geometry",
+          "unit": "",
+          "values": [],
+          "versions": [],
+          "visible": true
+        }
+      ],
+      "map": {
+        "central_meridian": 0,
+        "extent": [
+          12,
+          30,
+          34,
+          46
+        ],
+        "projection": "equirectangular"
+      },
+      "overlays": [
+        {
+          "end_frame": 480,
+          "id": "caption",
+          "source_ids": [
+            "ioc-history",
+            "ioc-return"
+          ],
+          "start_frame": 0,
+          "text": "Modern physical geography · historical events cited to IOC",
+          "type": "caption"
+        },
+        {
+          "id": "source-note",
+          "type": "source-card",
+          "text": "IOC founded 1894; Athens Games in 1896 and 2004.",
+          "start_frame": 0,
+          "end_frame": 480,
+          "source_ids": [
+            "ioc-history",
+            "ioc-return"
+          ]
+        }
+      ],
+      "snapshot_fade_frames": 0,
+      "start_frame": 0,
+      "tracks": [
+        {
+          "keys": [
+            {
+              "easing": "step",
+              "frame": 0,
+              "value": 1894
+            },
+            {
+              "easing": "step",
+              "frame": 160,
+              "value": 1896
+            },
+            {
+              "easing": "step",
+              "frame": 320,
+              "value": 2004
+            }
+          ],
+          "target": "history.year"
+        },
+        {
+          "keys": [
+            {
+              "easing": "linear",
+              "frame": 0,
+              "value": 1.18
+            },
+            {
+              "easing": "smoothstep",
+              "frame": 479,
+              "value": 1
+            }
+          ],
+          "target": "camera.zoom"
+        }
+      ],
+      "year": 1
+    }
+  ],
+  "schema_version": 1,
+  "settings": {
+    "fps": 24,
+    "frames": 480,
+    "height": 1080,
+    "seed": 42,
+    "theme": "editorial-dossier",
+    "width": 1920
+  },
+  "sources": [
+    {
+      "accessed": "",
+      "author": "Natural Earth",
+      "id": "natural-earth",
+      "locator": "https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_110m_land.geojson",
+      "notes": "Modern physical land; not historical or political boundaries.",
+      "page": "",
+      "published": "",
+      "rights": "public domain",
+      "title": "Natural Earth 1:110m land · v5.1.2"
+    },
+    {
+      "accessed": "",
+      "author": "Natural Earth",
+      "id": "places",
+      "locator": "https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_110m_populated_places.geojson",
+      "notes": "Coordinates extracted from source blob 7e6a4ef960d752f810a1365b73d4283b8eb6f0b9; modern geographic reference.",
+      "page": "",
+      "published": "",
+      "rights": "public domain",
+      "title": "Natural Earth populated places · v5.1.2"
+    },
+    {
+      "accessed": "",
+      "author": "",
+      "id": "illustration",
+      "locator": "README.md",
+      "notes": "All routes, quantities, polity names and boundaries in this illustrative layer are fictional.",
+      "page": "",
+      "published": "",
+      "rights": "original example",
+      "title": "Original Atlas illustration · NOT historical evidence"
+    },
+    {
+      "accessed": "2026-12-03",
+      "author": "International Olympic Committee",
+      "id": "ioc-history",
+      "locator": "https://www.olympics.com/ioc/history",
+      "notes": "IOC foundation in 1894 and first modern Games in Athens in 1896; no archival image or text reproduced.",
+      "page": "",
+      "published": "",
+      "rights": "citation only; original factual summary",
+      "title": "International Olympic Committee · History of the IOC"
+    },
+    {
+      "accessed": "2026-12-03",
+      "author": "International Olympic Committee",
+      "id": "ioc-return",
+      "locator": "https://www.olympics.com/ioc/news/athens-1896-the-renewal-of-an-ancient-tradition",
+      "notes": "Athens hosted the modern Olympic Games in 1896 and again in 2004.",
+      "page": "",
+      "published": "",
+      "rights": "citation only; original factual summary",
+      "title": "IOC · Athens 1896: the renewal of an ancient tradition"
+    }
+  ],
+  "title": "Athens and the modern Olympic revival"
+}
