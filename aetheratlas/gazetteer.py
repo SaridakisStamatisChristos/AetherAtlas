@@ -51,7 +51,19 @@ class Resolution(StrictModel):
     place_id:Slug
     alias_id:Slug
     candidate_sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    candidate_snapshot:list[dict]=Field(min_length=1,max_length=20000)
     rationale:str=Field(min_length=1,max_length=1000)
+
+    @model_validator(mode="after")
+    def audit_integrity(self):
+        if len(canonical(self.candidate_snapshot))>1024*1024:
+            fail("confirmation snapshot exceeds 1 MiB; narrow alias query")
+        if any(not isinstance(row.get("place_id"),str) or not isinstance(row.get("alias_id"),str) for row in self.candidate_snapshot):
+            fail("invalid candidate snapshot identity")
+        ids=[row["place_id"]+"/"+row["alias_id"] for row in self.candidate_snapshot]
+        if ids!=self.candidates or sha(canonical(self.candidate_snapshot))!=self.candidate_sha256 or self.place_id+"/"+self.alias_id not in ids:
+            fail("confirmation candidate snapshot hash or selected identity mismatch")
+        return self
 
 def fold(value):
     # Unicode casefold first (including Greek final sigma), then remove marks.
@@ -96,7 +108,7 @@ class Gazetteer:
         q=query if isinstance(query,Search) else Search.model_validate(query)
         selected=self.spatial(q.bounds) if q.bounds is not None else None
         wanted=fold(q.name)
-        rows=[]
+        rows=[];budget=0
         for p in self.places.values():
             if selected is not None and p.coordinates is not None and p.id not in selected:
                 continue
@@ -114,6 +126,9 @@ class Gazetteer:
                              "label":p.label,"coordinates":p.coordinates,"location_note":p.location_note,
                              "date_match":match,"spatial_match":"unknown" if p.coordinates is None else "inside" if selected is not None else "not-filtered",
                              "source_ids":sorted(set(p.source_ids+a.source_ids)),"rank":rank})
+                budget+=len(canonical(rows[-1]))
+                if budget>16*1024*1024 or len(rows)>5000:
+                    fail("too many gazetteer candidates; narrow the name/date/region query")
         order={"definite":0,"possible":1,"unknown":2,"not-filtered":0}
         rows.sort(key=lambda x:(x["rank"],order[x["date_match"]],x["place_id"],x["alias_id"]))
         return {"query":q.model_dump(mode="json"),"candidates":rows,
@@ -127,4 +142,4 @@ class Gazetteer:
         if not any(x["place_id"]==place_id and x["alias_id"]==alias_id for x in result["candidates"]):
             fail("selected place/alias is not a current candidate")
         return Resolution(id=id,query=result["query"],candidates=[x["place_id"]+"/"+x["alias_id"] for x in result["candidates"]],
-                          place_id=place_id,alias_id=alias_id,candidate_sha256=candidate_sha256,rationale=rationale)
+                          place_id=place_id,alias_id=alias_id,candidate_sha256=candidate_sha256,candidate_snapshot=result["candidates"],rationale=rationale)

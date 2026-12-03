@@ -6,3 +6,9 @@ root.mkdir(exist_ok=True)
 (root/"project-v1.json").write_bytes(canonical(Project.model_json_schema()))
 (root/"dataset-v1.json").write_bytes(canonical(Dataset.model_json_schema()))
 (root/"segment-v1.json").write_bytes(canonical(Segment.model_json_schema()))
+
+from aetheratlas.evidence import Lab,Query
+from aetheratlas.gazetteer import Search
+(root/"history-lab-v1.json").write_bytes(canonical(Lab.model_json_schema()))
+(root/"history-query-v1.json").write_bytes(canonical(Query.model_json_schema()))
+(root/"history-search-v1.json").write_bytes(canonical(Search.model_json_schema()))

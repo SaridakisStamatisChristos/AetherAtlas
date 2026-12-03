@@ -255,14 +255,15 @@ class EvidenceGraph:
                     "source_ids":sorted(set(p.source_ids+[sid for a in p.aliases for sid in a.source_ids])),
                     "date_match":"not-applicable","spatial_match":self.spatial(id,q.bounds)}
         n=self.nodes[id]
-        return {"kind":n.kind,"record":n.model_dump(mode="json"),"source_ids":n.source_ids,
+        linked_sources={sid for pid in n.place_ids for sid in self.places[pid].source_ids}
+        return {"kind":n.kind,"record":n.model_dump(mode="json"),"source_ids":sorted(set(n.source_ids)|linked_sources),
                 "date_match":n.temporal.match(q.date) if q.date else "not-filtered","spatial_match":self.spatial(id,q.bounds)}
 
     def query(self,query):
         q=query if isinstance(query,Query) else Query.model_validate(query)
         if not set(q.view_ids)<=self.views.keys():
             fail("unknown comparison view")
-        rows=[]
+        rows=[];budget=0
         for a in sorted(self.lab.assertions,key=lambda a:(a.view_id,a.id)):
             if q.view_ids and a.view_id not in q.view_ids:
                 continue
@@ -281,6 +282,9 @@ class EvidenceGraph:
                          "assertion_source_ids":a.source_ids,
                          "sources":[self.sources[s].model_dump(mode="json") for s in sources],
                          "missing_assertion_evidence":not a.source_ids})
+            budget+=len(canonical(rows[-1]))
+            if budget>24*1024*1024:
+                fail("evidence query result exceeds 24 MiB; narrow dates, region or views")
         groups={}
         for row in rows:
             key=row["assertion"]["view_id"]
@@ -338,10 +342,31 @@ class EvidenceGraph:
             p=self.places.get(r.place_id)
             if p is None or not any(a.id==r.alias_id for a in p.aliases):
                 issues.append({"id":r.id,"kind":"historical-resolution-target-no-longer-present"})
+        # Check cross-scan intersections in the seam-normalized QA plane.
+        # Never interpret degree² overlap as a physical or historical area.
+        from shapely.strtree import STRtree
+        digitized=[]
+        for r in sorted(self.lab.regions,key=lambda x:x.id):
+            s=self.scans[r.scan_id]
+            if s.id not in self._fits:
+                self._fits[s.id]=fit_scan(s)
+            shape=unary_union(list(seam_parts(geometry(region_geometry(r,s,self._fits[s.id])))))
+            digitized.append((r,shape))
+        tree=STRtree([shape for _,shape in digitized]);cross=[]
+        for i,(r,shape) in enumerate(digitized):
+            for j in sorted(map(int,tree.query(shape,predicate="intersects"))):
+                other,g=digitized[j]
+                if j<=i or r.scan_id==other.scan_id:
+                    continue
+                overlap=float(shape.intersection(g).area)
+                if overlap>1e-12:
+                    cross.append({"regions":[r.id,other.id],"scans":[r.scan_id,other.scan_id],"overlap_degree2_qa":round(overlap,12),"warning":"approximate cross-scan overlap; no physical area inference"})
+                    if len(cross)>=10000:
+                        fail("cross-scan overlap report exceeds budget")
         return {"lab_sha256":sha(canonical(self.lab)),"coverage_note":self.lab.coverage_note,
                 "counts":{"sources":len(self.sources),"places":len(self.places),"nodes":len(self.nodes),"assertions":len(self.lab.assertions),
                           "scans":len(self.scans),"regions":len(self.regions),"confirmed_resolutions":len(self.lab.resolutions)},
                 "issues":sorted(issues,key=lambda x:(x["kind"],x["id"])),
                 "source_audit":[{"source":s.model_dump(mode="json"),"referenced":s.id in used} for s in sorted(self.lab.sources,key=lambda s:s.id)],
-                "region_overlap_warnings":overlap_warnings(self.lab.regions),
+                "region_overlap_warnings":[*overlap_warnings(self.lab.regions),*cross],
                 "qualification":"Authored assertions and source declarations, not automated fact or legal-rights verification."}

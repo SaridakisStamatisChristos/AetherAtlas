@@ -19,3 +19,11 @@ Batches: (1) chronology and gazetteer/evidence graph; (2) scan fitting/digitizat
 - Olympedia edition 1: https://www.olympedia.org/editions/1 (facts table 176 participants / 13 countries; overview explicitly equates 25 March Julian and 6 April Gregorian). Accessed 2026-12-03. Both source claims retained without reconciling counting conventions. No third-party images, article prose or scraped results database redistributed. Only original factual annotations with citation locators and exact lab-pack content hashes. No universal historical coverage or claimed legal-rights clearance.
 - Modern Athens point uses existing Natural Earth v5.1.2 places pin and audited public-domain land pin. No historical venue or administrative boundaries asserted. Missing stadium footprint visible in coverage note and source audit; original source texts retained for date/calendar. Two authored source views with exact dates and participation assertions. Synthetic scan fixtures separate and explicitly illustrative.
 - Offline replay validates every ZIP member, original scans, source and rights inventory, canonical lab and audit; no unsafe extraction. View renderer uses unchanged Atlas core, independent query snapshot workspaces, comparison SVG/PNG, exact query and bibliography, every artifact hash. A film's source project is never modified.
+
+## Scoped implementation evidence
+- 47097676866: H1/H2 initial scoped pass; H1 exhaustive small interval oracle and Python datetime reference, H2 Greek/duplicate names/temporal/spatial queries.
+- 47097926106: H3 fit/held-out residual/hole/snap tests passed.
+- 47098317539: graph joins and dispute fixture passed.
+- 47098770995: deterministic original-scan pack and replay, path/tamper rejection, revision conflict and v1 migration tests passed.
+- 47099254123: factual Athens comparison + manifest replay tests passed. 47099574085 interim failed because the browser page had not yet been committed; committed actual HTML/JS/CSS next, no test removed. Final browser exercise required.
+- Strengthened query response budgets, append-only candidate snapshots with actual hash replay, cross-scan overlap QA and explicit disjoint-node rendering exclusion. New schema generation uses actual Pydantic models. All final claims await exact-head matrix.

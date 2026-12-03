@@ -20,4 +20,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
       - run: python -m pip install -c requirements-lock.txt -e '.[dev]'
       - run: python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools
-      - run: python -m pytest -q tests/test_h_*.py tests/test_history_events.py tests/test_core.py
+      - run: python -m pytest -q tests/test_h_*.py tests/test_history_events.py tests/test_core.py tests/test_cli_encoding.py
+      - run: python tools/write_schemas.py
+      - name: Emit exact generated H schemas
+        run: python tools/emit_history_schemas.py

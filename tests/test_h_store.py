@@ -93,3 +93,16 @@ def test_resolution_append_only(tmp_path):
     doc=lab.model_dump(mode="json");doc["resolutions"]=[]
     with pytest.raises(AtlasError,match="append-only"):
         store.save(doc,rev)
+
+
+def test_confirmation_snapshot_hash_detects_changed_candidate(tmp_path):
+    root=tmp_path/"w";root.mkdir();store=LabStore(root)
+    lab,rev=store.init({"sources":[{"id":"s","title":"Fixture","rights":"Original","locator":"fixture"}],"places":[{"id":"a","label":"A","source_ids":["s"],"aliases":[{"id":"en","name":"A","source_ids":["s"]}]}]})
+    q={"name":"A"}
+    row=EvidenceGraph(lab).gazetteer.search(q)
+    lab,rev=store.confirm(q,"a","en",row["candidate_sha256"],"Selected explicitly","r",rev)
+    doc=lab.model_dump(mode="json")
+    doc["resolutions"][0]["candidate_snapshot"][0]["name"]="Tampered"
+    from aetheratlas.evidence import Lab
+    with pytest.raises(ValueError,match="snapshot hash"):
+        Lab.model_validate(doc)

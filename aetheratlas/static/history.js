@@ -123,10 +123,12 @@ const NS='http://www.w3.org/2000/svg';
 function svg(tag,attrs){const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));return el;}
 function regionPath(rs){return rs.map(r=>r.map((v,i)=>(i?'L':'M')+v.join(' ')).join('')+'Z').join('');}
 function draw(){
- const stage=$('h-scan-stage'),s=scan();stage.replaceChildren();
- if(!s){stage.setAttribute('viewBox','0 0 640 360');stage.append(svg('rect',{width:640,height:360,fill:'#e1dfd7'}));return;}
+ const stage=$('h-scan-stage'),s=scan();
+ if(!s){stage.replaceChildren();stage.setAttribute('viewBox','0 0 640 360');stage.append(svg('rect',{width:640,height:360,fill:'#e1dfd7'}));return;}
  stage.setAttribute('viewBox','0 0 '+s.width+' '+s.height);
- stage.append(svg('image',{href:'/api/history/scan/'+encodeURIComponent(s.id)+'?'+new URLSearchParams({revision}),x:0,y:0,width:s.width,height:s.height,preserveAspectRatio:'none'}));
+ const href='/api/history/scan/'+encodeURIComponent(s.id)+'?'+new URLSearchParams({revision});let image=stage.querySelector('image');
+ if(!image||image.getAttribute('href')!==href){image=svg('image',{href,x:0,y:0,width:s.width,height:s.height,preserveAspectRatio:'none'});stage.replaceChildren(image);}
+ else for(const child of [...stage.children])if(child!==image)child.remove();
  for(const r of lab.regions.filter(r=>r.scan_id===s.id&&r.id!==regionId))stage.append(svg('path',{d:regionPath(r.rings),class:'scan-poly'}));
  if(rings.length)stage.append(svg('path',{d:regionPath(rings),class:'scan-poly scan-selected'}));
  const radius=Math.max(s.width,s.height)/220;

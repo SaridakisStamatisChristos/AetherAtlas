@@ -50,15 +50,16 @@ def build_snapshot(root,graph,query,view,claims,extent):
                 point(n["id"],n["coordinates"],n["label"],sid)
                 continue
             node=graph.nodes[n["id"]]
-            # Unknown or disjoint node date is never converted into asserted
-            # geometry for this query. An explicit claim may locate a modern
-            # point but that point is always a qualified anchor.
-            point(node.id,node.coordinates,node.title,sid)
+            if endpoint["date_match"]=="disjoint":
+                continue
+            # Unknown temporal geometry is always qualified. A claim may
+            # locate a modern point but it is never historical-site accuracy.
+            point(node.id,node.coordinates,node.title,node.source_ids)
             for pid in node.place_ids:
                 p=graph.places[pid]
                 point(p.id,p.coordinates,p.label,p.source_ids)
             raw=graph.raw_region(node)
-            if raw is None or node.id in region_ids or not sid or endpoint["date_match"]=="disjoint":
+            if raw is None or node.id in region_ids or not node.source_ids:
                 continue
             region_ids.add(node.id)
             fid="region-"+sha(canonical(node.id))[:24]
@@ -66,7 +67,7 @@ def build_snapshot(root,graph,query,view,claims,extent):
                  "properties":{"name":node.title[:160]}}]}
             path=f"datasets/{fid}.geojson";data=canonical(fc)
             atomic_write(root/path,data)
-            ids=sorted(set(sid+a["source_ids"]))
+            ids=sorted(set(node.source_ids+a["source_ids"]))
             # A static thematic query snapshot, not an asserted year-wide
             # historical territory. Always qualified, even sourced.
             status="illustrative" if node.status=="illustrative" else "disputed" if node.status=="disputed" or a["status"]=="disputed" else "unknown" if endpoint["date_match"]=="unknown" else "approximate"
