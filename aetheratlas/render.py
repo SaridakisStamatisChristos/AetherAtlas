@@ -5,6 +5,9 @@ No map facts or temporal inference live in the raster backend.
 from __future__ import annotations
 
 import math
+import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 import random
 import unicodedata
 from dataclasses import dataclass
@@ -75,8 +78,51 @@ def line(x1,y1,x2,y2,stroke,sw=1,**more):
     return path(f"M{num(x1)} {num(y1)}L{num(x2)} {num(y2)}",stroke=stroke,sw=sw,**more)
 
 
-def coords_path(coords,closed=False):
+# Experimental optional path; retain the exact reference by default until
+# cross-platform evidence supports promotion. Generic sequences keep reference semantics.
+_PATH_BACKENDS=("reference","array")
+_PATH_BACKEND=ContextVar("atlas_path_backend",default=os.environ.get("ATLAS_PATH_BACKEND","reference"))
+
+
+@contextmanager
+def path_backend(name):
+    if name not in _PATH_BACKENDS:
+        fail("unknown SVG path backend")
+    token=_PATH_BACKEND.set(name)
+    try:
+        yield
+    finally:
+        _PATH_BACKEND.reset(token)
+
+
+def coords_path_reference(coords,closed=False):
     return "M"+"L".join(f"{num(x)} {num(y)}" for x,y in coords)+("Z" if closed else "")
+
+
+def coords_path_array(coords,closed=False):
+    # Shapely's per-coordinate iterator allocates a tuple for each row.
+    # Bulk extraction and compiled finite checking remove that overhead.
+    from shapely.coords import CoordinateSequence
+    if not isinstance(coords,CoordinateSequence) or len(coords)<64:
+        return coords_path_reference(coords,closed)
+    import numpy as np
+    a=np.asarray(coords)
+    if a.ndim!=2 or a.shape[1]!=2:
+        return coords_path_reference(coords,closed)
+    if not np.isfinite(a).all():
+        fail("nonfinite screen coordinate")
+    # Keep CPython's exact formatting, including signed zero and ties.
+    return "M"+"L".join(f"{x:.4f}".rstrip("0").rstrip(".")+" "+f"{y:.4f}".rstrip("0").rstrip(".")
+                         for x,y in a.tolist())+("Z" if closed else "")
+
+
+def coords_path(coords,closed=False):
+    backend=_PATH_BACKEND.get()
+    if backend=="reference":
+        return coords_path_reference(coords,closed)
+    if backend=="array":
+        return coords_path_array(coords,closed)
+    fail("unknown SVG path backend")
 
 
 def geometry_path(g):

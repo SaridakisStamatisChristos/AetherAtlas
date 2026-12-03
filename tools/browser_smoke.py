@@ -148,6 +148,22 @@ def run():
                 wait(lambda:page.locator("#project-name").inner_text()=="Browser proof / Αθήνα")
                 assert page.locator("#theme").input_value()=="cinematic-dark"
                 wait(lambda:(page.locator("#preview").get_attribute("src") or "").startswith("blob:"))
+                # Rapid manual scrubbing must converge to the last requested frame.
+                page.evaluate("""() => {const e=document.getElementById('scrub');
+                  for(const value of [3,20,5,39,12,47]){e.value=String(value);
+                    e.dispatchEvent(new Event('input',{bubbles:true}));}}""")
+                wait(lambda:page.locator("#status").inner_text().startswith("Frame 47 ·"))
+                assert page.locator("#clock").inner_text().startswith("48 /")
+                # Independently compare the displayed blob to the final API frame.
+                assert page.evaluate("""async () => {
+                  const blob=document.getElementById('preview').src;
+                  const project=await (await fetch('/api/project')).json();
+                  const a=new Uint8Array(await (await fetch(blob)).arrayBuffer());
+                  const response=await fetch('/api/preview?'+new URLSearchParams({frame:'47',revision:project.revision}));
+                  if(!response.ok)return false;
+                  const b=new Uint8Array(await response.arrayBuffer());
+                  return a.length===b.length&&a.every((v,i)=>v===b[i]);
+                }""")
                 page.screenshot(path=str(output/"studio-browser.png"))
                 page.on("dialog",lambda dialog:dialog.dismiss())
                 assert len(project()["scenes"])==2

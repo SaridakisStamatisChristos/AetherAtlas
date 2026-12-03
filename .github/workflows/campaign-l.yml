@@ -23,6 +23,7 @@ jobs:
       - run: python -m pytest -q tests/test_l_*.py tests/test_studio.py tests/test_core.py
       - run: python tools/l_preview_evidence.py
       - run: python -m playwright install --with-deps chromium
+      - run: python tools/render_gallery.py
       - run: python tools/browser_smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -31,5 +32,7 @@ jobs:
           path: |
             verification-l/preview-benchmark.json
             verification-l/cold-profile.json
+            verification-l/serialization-benchmark.json
+            verification-output/theme-browser-parity.json
             verification-output/browser*
           if-no-files-found: warn

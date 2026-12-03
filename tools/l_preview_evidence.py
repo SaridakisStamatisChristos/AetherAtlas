@@ -16,7 +16,7 @@ from aetheratlas.project import canonical,sha
 from aetheratlas.preview_cache import PreviewCache
 from aetheratlas.scene import Atlas
 from aetheratlas.workspace import Workspace
-from aetheratlas.render import render_frame
+from aetheratlas.render import render_frame,path_backend
 from release_evidence import memory_bytes,percentile
 
 
@@ -80,6 +80,32 @@ def main():
         hot.append({"file":Path(filename).name,"line":line,"function":name,"calls":calls,"self_seconds":self_s,"cumulative_seconds":cumulative_s})
     (out/"cold-profile.json").write_bytes(canonical({"frames":frames,"profile":"draft","top_self_time":hot}))
     print("ATLAS_L_PROFILE "+json.dumps(hot,ensure_ascii=True))
+    # Matched fresh-snapshot sequential frames; alternate execution order.
+    # No preview cache. Compare every SVG, PNG and canonical metadata byte.
+    trials={"reference":[],"array":[]}
+    hashes={}
+    for repeat in range(3):
+        for backend in (("reference","array") if repeat%2==0 else ("array","reference")):
+            atlas=Atlas(root)
+            timings=[]
+            with path_backend(backend):
+                for frame in frames:
+                    start=time.perf_counter()
+                    scene=atlas.compile(frame,"draft")
+                    png=render_frame(scene.display)
+                    timings.append((time.perf_counter()-start)*1000)
+                    identity=(sha(scene.display.svg()),sha(png),sha(canonical(scene.metadata)))
+                    if frame in hashes:
+                        assert hashes[frame]==identity,(backend,frame)
+                    else:
+                        hashes[frame]=identity
+            trials[backend].append(timings)
+    comparison={"frames":frames,"repeats":3,"trials_ms":trials,"hashes":hashes,
+        "medians_ms":{k:statistics.median(v for trial in runs for v in trial) for k,runs in trials.items()},
+        "p95_ms":{k:percentile([v for trial in runs for v in trial],.95) for k,runs in trials.items()},
+        "peak_process_rss_bytes":memory_bytes(),"qualification":"Same-output cold sequential frames; fresh Atlas per trial, alternating backend order, aggregate process peak RSS; no GPU."}
+    (out/"serialization-benchmark.json").write_bytes(canonical(comparison))
+    print("ATLAS_L_SERIALIZATION "+json.dumps(comparison,ensure_ascii=True))
     report={"schema_version":1,"platform":platform.platform(),"machine":platform.machine(),
         "processor":platform.processor(),"logical_cpus":os.cpu_count(),"python":platform.python_version(),
         "dependencies":{n:importlib.metadata.version(n) for n in ("shapely","pyproj","skia-python","numpy")},
