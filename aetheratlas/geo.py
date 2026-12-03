@@ -1,0 +1,318 @@
+"""CRS84 normalization, GEOS seam clipping, PROJ and ellipsoidal routes."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+
+from pyproj import Geod, Transformer, network
+from shapely import affinity
+from shapely.geometry import Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, box
+from shapely.ops import transform
+from shapely.validation import explain_validity
+
+from .project import AtlasError, MAX_DATA, MAX_FEATURES, MAX_VERTICES, fail, local_path, read_json
+
+network.set_network_enabled(False)
+GEOD = Geod(ellps="WGS84")
+CUTOFF = 85.05112878
+CRS = {"equirectangular": 4087, "mercator": 3857, "equal-earth": 8857}
+
+
+def coordinate(p):
+    if not isinstance(p, list) or len(p) != 2 or any(type(x) not in (int,float) or not math.isfinite(x) for x in p):
+        fail("GeoJSON positions must be finite 2D numeric arrays; altitude not supported")
+    if not -180 <= p[0] <= 180 or not -90 <= p[1] <= 90:
+        fail("GeoJSON coordinate outside CRS84 domain")
+    return tuple(p)
+
+
+def unwrap(coords):
+    points = [coordinate(p) for p in coords]
+    if not points:
+        fail("empty line or ring")
+    output = [points[0]]
+    for (x,y), (prev,_) in zip(points[1:],points):
+        dx = x-prev
+        # The two coordinate representations of an explicitly cut pole edge
+        # are different sides of the world polygon, not an ordinary short arc.
+        if abs(dx) == 360 and abs(y) == 90 and y == _:
+            output.append((output[-1][0]+dx,y))
+        else:
+            if abs(dx) == 180:
+                fail("ambiguous 180 degree edge; insert an explicit waypoint")
+            output.append((output[-1][0]+(dx+180)%360-180,y))
+    return output
+
+
+def ring(coords):
+    if len(coords) < 4 or coords[0] != coords[-1]:
+        fail("unclosed or undersized polygon ring")
+    p = unwrap(coords)
+    if len(set(p[:-1])) < 3 or abs(p[0][0]-p[-1][0]) > 1e-8:
+        fail("ambiguous winding/pole enclosure or degenerate ring")
+    p[-1] = p[0]
+    return p
+
+
+def polygon(coords):
+    if not coords:
+        fail("empty polygon")
+    exterior = ring(coords[0])
+    center = (min(p[0] for p in exterior)+max(p[0] for p in exterior))/2
+    holes = []
+    for raw in coords[1:]:
+        h = ring(raw)
+        c = (min(p[0] for p in h)+max(p[0] for p in h))/2
+        k = round((center-c)/360)
+        holes.append([(x+k*360,y) for x,y in h])
+    return Polygon(exterior,holes)
+
+
+def geometry(raw):
+    if not isinstance(raw,dict) or "coordinates" not in raw:
+        fail("unsupported or missing GeoJSON geometry")
+    kind, c = raw.get("type"),raw["coordinates"]
+    if kind == "Point":
+        g = Point(coordinate(c))
+    elif kind == "MultiPoint":
+        g = MultiPoint([coordinate(p) for p in c])
+    elif kind == "LineString":
+        g = LineString(unwrap(c))
+    elif kind == "MultiLineString":
+        g = MultiLineString([unwrap(p) for p in c])
+    elif kind == "Polygon":
+        g = polygon(c)
+    elif kind == "MultiPolygon":
+        g = MultiPolygon([polygon(p) for p in c])
+    else:
+        fail(f"unsupported geometry type {kind!r}")
+    if g.is_empty or not g.is_valid:
+        fail(f"invalid geometry: {explain_validity(g)}")
+    return g
+
+
+def parts(g):
+    if g.is_empty:
+        return
+    if hasattr(g,"geoms"):
+        for child in g.geoms:
+            yield from parts(child)
+    else:
+        yield g
+
+
+def seam_parts(g, meridian=0, cutoff=90):
+    """Translate periodic components and retain dimension-preserving intersections."""
+    clip = box(-180,-cutoff,180,cutoff)
+    for part in parts(g):
+        shifted = affinity.translate(part,xoff=-meridian)
+        lo,_,hi,_ = shifted.bounds
+        for k in range(math.ceil((-180-hi)/360),math.floor((180-lo)/360)+1):
+            candidate = affinity.translate(shifted,xoff=k*360)
+            for piece in parts(candidate.intersection(clip)):
+                if piece.geom_type == part.geom_type:
+                    yield piece
+
+
+@lru_cache(maxsize=6)
+def transformers(kind):
+    if kind not in CRS:
+        fail(f"unknown projection {kind}")
+    return (Transformer.from_crs(4326,CRS[kind],always_xy=True,force_over=True),
+            Transformer.from_crs(CRS[kind],4326,always_xy=True,force_over=True))
+
+
+def project_xy(lon,lat,kind,meridian=0):
+    x = lon-meridian
+    if not -180 <= x <= 180 or not -90 <= lat <= 90:
+        fail("projection coordinate outside selected domain")
+    if kind == "mercator" and abs(lat)>CUTOFF:
+        fail("Mercator latitude exceeds cutoff")
+    return transformers(kind)[0].transform(x,lat,errcheck=True)
+
+
+def inverse_xy(x,y,kind,meridian=0):
+    a,b = transformers(kind)[1].transform(x,y,errcheck=True)
+    if not (math.isfinite(a) and math.isfinite(b) and abs(a)<=180+1e-7 and abs(b)<=90+1e-7):
+        fail("inverse outside geographic domain")
+    return ((a+meridian+180)%360-180,b)
+
+
+def densify(coords,step=1.0):
+    result=[]
+    for a,b in zip(coords,coords[1:]):
+        n=max(1,math.ceil(max(abs(b[0]-a[0]),abs(b[1]-a[1]))/step))
+        result.extend((a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n) for i in range(n))
+    if coords:
+        result.append(tuple(coords[-1]))
+    return result
+
+
+def project_geometry(g,kind,meridian=0):
+    proj=transformers(kind)[0].transform
+    for p in seam_parts(g,meridian,CUTOFF if kind=="mercator" else 90):
+        if p.geom_type=="Polygon":
+            p=Polygon(densify(list(p.exterior.coords)),[densify(list(h.coords)) for h in p.interiors])
+        elif p.geom_type=="LineString":
+            p=LineString(densify(list(p.coords)))
+        out=transform(proj,p)
+        if not out.is_valid:
+            fail(f"invalid projected geometry: {explain_validity(out)}")
+        yield out
+
+
+@dataclass(frozen=True)
+class Feature:
+    id: str
+    label: str
+    geometry: object
+
+
+def vertex_count(coords):
+    if not isinstance(coords,list):
+        fail("malformed coordinate array")
+    if coords and isinstance(coords[0],(int,float)):
+        return 1
+    return sum(vertex_count(c) for c in coords)
+
+
+def load_features(path, *, bundled=False):
+    data=read_json(path,MAX_DATA)
+    if not isinstance(data,dict) or data.get("type")!="FeatureCollection" or not isinstance(data.get("features"),list):
+        fail("expected GeoJSON FeatureCollection")
+    crs=data.get("crs")
+    if crs is not None and crs != {"type":"name","properties":{"name":"urn:ogc:def:crs:OGC:1.3:CRS84"}}:
+        fail("unsupported explicit CRS; convert to CRS84 before import")
+    if len(data["features"])>MAX_FEATURES:
+        fail("feature limit exceeded")
+    count=0
+    result={}
+    for i,feature in enumerate(data["features"]):
+        if not isinstance(feature,dict) or feature.get("type")!="Feature":
+            fail(f"feature {i}: invalid object")
+        raw=feature.get("geometry")
+        if not isinstance(raw,dict):
+            fail(f"feature {i}: missing geometry")
+        count+=vertex_count(raw.get("coordinates"))
+        if count>MAX_VERTICES:
+            fail("geometry vertex limit exceeded")
+        fid=feature.get("id")
+        if fid is None and bundled:
+            fid=f"land-{i:04d}"
+        if not isinstance(fid,(str,int)) or isinstance(fid,bool):
+            fail(f"feature {i}: stable string/integer id required")
+        fid=str(fid)
+        if fid in result:
+            fail(f"duplicate feature id: {fid}")
+        properties=feature.get("properties") or {}
+        if not isinstance(properties,dict):
+            fail(f"feature {fid}: properties must be object")
+        result[fid]=Feature(fid,str(properties.get("name",properties.get("NAME","")))[:160],geometry(raw))
+    return result,count
+
+
+def datasets_for(root,project):
+    data={}
+    total=0
+    for d in project.datasets:
+        fs,n=load_features(local_path(root,d.path),bundled=d.id=="base" and d.role=="modern-basemap")
+        data[d.id]=fs
+        total+=n
+        if total>MAX_VERTICES or sum(map(len,data.values()))>MAX_FEATURES:
+            fail("project geometry resource limit exceeded")
+    for s in project.scenes:
+        for l in s.layers:
+            for v in l.versions:
+                if v.feature_id not in data[v.dataset]:
+                    fail(f"missing historical feature {v.feature_id}")
+            if l.type=="choropleth" and any(v.feature_id not in data[l.dataset] for v in l.values):
+                fail("unmatched choropleth feature id")
+    return data
+
+
+@dataclass(frozen=True)
+class Camera:
+    cx: float
+    cy: float
+    scale: float
+    rotation: float
+    width: int
+    height: int
+    top: float
+    bottom: float
+    left: float
+    right: float
+
+    def forward(self,x,y):
+        a,b=(x-self.cx)*self.scale,-(y-self.cy)*self.scale
+        t=math.radians(self.rotation)
+        return ((self.left+self.right)/2+a*math.cos(t)-b*math.sin(t),
+                (self.top+self.bottom)/2+a*math.sin(t)+b*math.cos(t))
+
+    def inverse(self,x,y):
+        a=x-(self.left+self.right)/2
+        b=y-(self.top+self.bottom)/2
+        t=math.radians(self.rotation)
+        return (self.cx+(a*math.cos(t)+b*math.sin(t))/self.scale,
+                self.cy-(-a*math.sin(t)+b*math.cos(t))/self.scale)
+
+    def geometry(self,g):
+        t=math.radians(self.rotation)
+        c,s=math.cos(t),math.sin(t)
+        x,y=self.forward(0,0)
+        return affinity.affine_transform(g,[self.scale*c,self.scale*s,self.scale*s,-self.scale*c,x,y])
+
+
+def fit_camera(spec,width,height,zoom=1,rotation=0,center_lon=None,center_lat=None):
+    w,s,e,n=spec.extent
+    boundary=densify([(w,s),(e,s),(e,n),(w,n),(w,s)],0.5)
+    pts=[project_xy(x,y,spec.projection,spec.central_meridian) for x,y in boundary]
+    xmin,xmax=min(x for x,y in pts),max(x for x,y in pts)
+    ymin,ymax=min(y for x,y in pts),max(y for x,y in pts)
+    left,right=width*.05,width*.95
+    top,bottom=height*.19,height*.83
+    scale=min((right-left)/(xmax-xmin),(bottom-top)/(ymax-ymin))*zoom
+    cx,cy=(xmin+xmax)/2,(ymin+ymax)/2
+    if center_lon is not None or center_lat is not None:
+        cx,cy=project_xy(center_lon if center_lon is not None else (w+e)/2,
+                         center_lat if center_lat is not None else (s+n)/2,spec.projection,spec.central_meridian)
+    return Camera(cx,cy,scale,rotation,width,height,top,bottom,left,right)
+
+
+def route_progress(points,u,mode="geodesic"):
+    """Length-based reveal; canonical longitudes; no invented historical route."""
+    if not 0<=u<=1:
+        fail("route progress outside range")
+    segs=[]
+    total=0.
+    for a,b in zip(points,points[1:]):
+        lon,lat=a
+        dx=(b[0]-lon+180)%360-180
+        if abs(abs(dx)-180)<1e-7 and abs(lat+b[1])<1e-7:
+            fail("antipodal route requires intermediate waypoint")
+        az,_,length=GEOD.inv(*a,*b)
+        if length<1e-8:
+            continue
+        segs.append((a,b,az,length,dx))
+        total+=length
+    if not segs or u==0:
+        return [tuple(points[0])],total
+    remaining=total*u
+    out=[tuple(points[0])]
+    for a,b,az,length,dx in segs:
+        distance=min(remaining,length)
+        if distance<=0:
+            break
+        count=max(1,math.ceil(distance/100000))
+        for i in range(1,count+1):
+            d=distance*i/count
+            if mode=="geodesic":
+                x,y,_=GEOD.fwd(*a,az,d)
+            else:
+                x,y=a[0]+dx*d/length,a[1]+(b[1]-a[1])*d/length
+            out.append(((x+180)%360-180,y))
+        if distance>=length-1e-7:
+            out[-1]=tuple(b)
+        remaining-=distance
+    return out,total
