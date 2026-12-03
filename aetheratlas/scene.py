@@ -11,7 +11,7 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts
+from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts, projection_key, local_distortion
 from .lod import SpatialRows, generalize, lod_bucket
 from .history import active, eased, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
@@ -172,7 +172,7 @@ class Atlas:
             width,height=int(width*scale)//2*2,int(height*scale)//2*2
         elif profile!="native":
             fail("unknown render profile")
-        kind,meridian=scene.map.projection,scene.map.central_meridian
+        kind,meridian=projection_key(scene.map),scene.map.central_meridian
         theme=THEMES[settings.theme]
         camera=fit_camera(scene.map,width,height,tracks.get("camera.zoom",1),tracks.get("camera.rotation",0),
                           projected_center=camera_center(scene,frame),plate_bottom=.70 if theme.plate=="card" else None)
@@ -419,6 +419,7 @@ class Atlas:
         duplicate_labels=[]
         placed_labels=[]
         cartography=[]
+        distortion=None
         # Ground distance at the chosen location, not visual-pixel distance.
         try:
             bx,by=x0+13*k,y1-15*k
@@ -436,6 +437,17 @@ class Atlas:
                                     text(bx+length/2,by-5*k,value,8*k,theme.ink,anchor="middle")])
         except (ValueError,RuntimeError):
             pass
+        if scene.map.projection in ("albers","lambert-conformal","robinson","orthographic"):
+            try:
+                lon,lat=inverse_xy(camera.cx,camera.cy,kind,meridian)
+                distortion=local_distortion(lon,lat,kind,meridian)
+                # Local true-north direction in screen space, including camera rotation.
+                angle=math.radians(distortion["north_convergence_degrees"]+camera.rotation)
+                nx,ny=x1-18*k,y0+22*k
+                occupied.append((nx-14*k,ny-20*k,nx+14*k,ny+20*k))
+                cartography.extend([rect(nx-14*k,ny-20*k,28*k,40*k,theme.paper,opacity=".88"),line(nx,ny,nx+11*k*math.sin(angle),ny-11*k*math.cos(angle),theme.ink,1.4*k),text(nx,ny+15*k,"N",8*k,theme.ink,anchor="middle")])
+            except (ValueError,RuntimeError):
+                warnings.append("local distortion unavailable at camera centre")
         for priority,fid,x,y,label in sorted(label_candidates,key=lambda a:(-a[0],a[1],a[2],a[3])):
             if any(label==old_label and math.hypot(x-old_x,y-old_y)<=2*k for old_label,old_x,old_y in placed_labels):
                 duplicate_labels.append(fid)
@@ -601,7 +613,7 @@ class Atlas:
                   "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"symbol_legend":symbols,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
                   "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"locked":l.locked,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
-                  "geometry_repairs":self.repairs,"lod_pixels_requested":lod_pixels,"lod_projected_metres":lod,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
+                  "geometry_repairs":self.repairs,"lod_pixels_requested":lod_pixels,"lod_projected_metres":lod,"projection":scene.map.projection,"projection_key":kind,"local_distortion":distortion,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,
                   "width":width,"height":height,"fps":settings.fps,"transparent":transparent}

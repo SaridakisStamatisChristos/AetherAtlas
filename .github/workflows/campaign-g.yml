@@ -20,7 +20,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 ffmpeg
       - run: python -m pip install -c requirements-lock.txt -e '.[dev]'
       - run: python -m ruff check --select E9,F63,F7,F82 aetheratlas tests tools
-      - run: python -m pytest -q tests/test_campaign_g_ingestion.py tests/test_campaign_g_lod.py tests/test_core.py tests/test_cartographic_closure.py
+      - run: python -m pytest -q tests/test_campaign_g_ingestion.py tests/test_campaign_g_lod.py tests/test_campaign_g_projection.py tests/test_core.py tests/test_cartographic_closure.py
       - name: Pinned actual 50m coastline pack
         run: |
           mkdir -p pack-input
