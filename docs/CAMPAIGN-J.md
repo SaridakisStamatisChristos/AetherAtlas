@@ -1,0 +1,9 @@
+# Campaign J — cinematic production
+Baseline cfd305c30339, identical tree to 158de015220a (142 tests per OS, all visual/catalog gates green).
+Source: Master Handoff §11 J1–J5. R7 Commit / change-audit ledger.
+- J1 HARD: CPU sphere explicitly labelled; inverse visible-hemisphere sampling of pinned CRS84 land; stable camera basis; graticule, depth-qualified markers and clipped geodesic arcs; no imaginary boundaries; measured render cost.
+- J2 HARD: bounded DEM mesh, source units/datum, explicit exaggeration, depth buffer, near/far clipping, NoData holes, actual render.
+- J3 HARD: frame-addressed spline/easing, deterministic endpoints and angle wrap; authored focus/cuts, no geographic morph; keep source/title stable.
+- J4 HARD: original archive components (document stacks, inset, photo frame, engraved route, stamp, timeline callout), explicit illustrative status, safe-area/portrait checks. No external archive assets copied.
+- J5 HARD: nested chapter/shot composition, selective rerender with content hashes, 4K CPU, chapter/poster/contact-sheet exports, exact frame/audio/resume evidence (3–5 min), alpha assets where supported.
+Architecture: separate cinematic document and compiler, reuse pinned assets, validated terrain packs, display list, FFmpeg frame checks. No change to v1 project schema. No GPU requirement. CPU spherical, not ellipsoidal globe; geodesic path shown as spherical shortest arc (not navigation). Raster globe interior sampled at pixel centres; SVG explicitly contains a raster globe layer, not a fully vector map. No source geometry mutation. Terrain mesh uses projected metres, not geographic longitude degrees; visual elevation exaggeration only. Scope: local single writer; no hosted or distributed infrastructure. Every gate starts UNVERIFIED. Commit staging via guarded GitHub tree/commit/ref API, no force push; observed CI results documented separately.
