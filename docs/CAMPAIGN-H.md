@@ -1,0 +1,15 @@
+# Campaign H — historical geographic evidence laboratory
+
+Contract source: AetherAtlas Master Implementation Handoff, §11 H1–H5. Baseline main bfe7f8a4d729e6ead92981af85e2364877618bd8 (tree identical to green bdf3014; integration 47092141021). Core-code-first; CPU, offline, strict sources, existing films unchanged. R7 primary synthesis and evidence gate; architecture, algorithm and adversarial skills supplementary, not separately executed agents.
+
+| Requirement | Implementation / acceptance | Initial state |
+|---|---|---|
+| H1 | Astronomical years; explicit proleptic Gregorian/Julian civil dates, precision/uncertainty envelopes; overlap quantification and unchanged year-only migration. Independent JDN references, BCE/leap/half-open tests. | OPEN |
+| H2 | Stable place and alias IDs, language, date/source, Unicode search and spatial lookup; confirmation audit, no implicit merge. Duplicate-name, Greek accents, stale selection and missing geometry tests. | OPEN |
+| H3 | Original local raster scans, rights attestation, normalized affine/projective fit with control/holdout residuals, pixel polygon editor with snapping, holes, overlap warnings and undo/redo; approximate export. Synthetic fit, ill-conditioned, invalid polygon, tampering tests. | OPEN |
+| H4 | Typed user-authored graph; alternative views, disputes and confidence, temporal/spatial queries, provenance and missing evidence reports. No automatic truth assignment or film timeline mutation. | OPEN |
+| H5 | Versioned deterministic historical pack with file hashes, rights/source audit, offline replay; small Athens 1896 sourced demo, explicit coverage gaps and alternative editorial representations. Actual rendered view, bibliography, replay and two-OS CI. | OPEN |
+
+Design decisions: research lab is a separate version-1 JSON document in workspace/history-lab, not a change to Project schema 1. Calendar-free years form a nominal year axis; they are never implicitly Gregorian or Julian. Queries crossing incomparable axes return unknown. Explicit calendars use integer Julian day numbers; end bounds are exclusive, uncertainty endpoints are inclusive possibilities. Unknown dates remain unknown; no midpoint is factual. Date queries classify overlap, not truth. Local single-writer process and optimistic revision checks; no cross-process lock claim. Research view exports are explicit query snapshots with exact query JSON alongside, not inferred historical year-long validity. Scan fit uses a regional CRS84 coordinate plane, not an orthorectification or accuracy guarantee; held-out residuals reported separately. User-provided rights attestations do not establish legal rights independently. No unapproved merge/release. Cloud, database server, enterprise auth, GPU and distributed infrastructure are N/A for this local lab.
+
+Batches: (1) chronology and gazetteer/evidence graph; (2) scan fitting/digitization; (3) bounded store/pack/CLI/browser and curated evidence; (4) independent tests, actual proof and final integration. All hard gates remain open until observed.
