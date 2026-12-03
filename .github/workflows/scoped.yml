@@ -1,7 +1,7 @@
 name: Scoped geographic and renderer verification
 on:
   push:
-    branches: ['feature/aetheratlas-v1', 'feature/campaign-g']
+    branches: ['feature/aetheratlas-v1']
     paths:
       - 'aetheratlas/**'
       - 'tests/**'

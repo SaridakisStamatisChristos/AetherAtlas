@@ -85,6 +85,7 @@ def parser():
         a.add_argument("workspace")
         if name in ("render","inspect"):
             a.add_argument("--frame",type=int,default=0)
+            a.add_argument("--lod-pixels",type=float,default=0.,help="explicit bounded cartographic detail reduction (0–2 pixels)")
             a.add_argument("--profile",choices=["native","low","draft","hd"],default="native")
         if name=="render":
             a.add_argument("--format",choices=["png","svg"],default="png")
@@ -176,7 +177,7 @@ def execute(args):
         emit({"valid":True,"project_sha256":a.project_hash,"geometry_repairs":a.repairs,"frames_checked":evidence})
     elif cmd in ("render","inspect"):
         a=Atlas(args.workspace)
-        s=a.compile(args.frame,args.profile,transparent=getattr(args,"transparent",False))
+        s=a.compile(args.frame,args.profile,transparent=getattr(args,"transparent",False),lod_pixels=args.lod_pixels)
         if cmd=="inspect":
             emit(s.metadata)
         else:

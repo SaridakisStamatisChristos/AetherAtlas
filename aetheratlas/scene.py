@@ -12,6 +12,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from .geo import Camera, GEOD, datasets_for, fit_camera, inverse_xy, parts, project_geometry, route_progress, seam_parts
+from .lod import SpatialRows, generalize, lod_bucket
 from .history import active, eased, camera_center, class_index, equal_bins, snapshot_transition, state, symbol_radius, year_text
 from .project import MAX_VERTICES, check_assets, fail, load_project, sha, canonical, validate_data_files, Project
 from .render import THEMES, DisplayList, attrs, circle, coords_path, fit_text, font_supported, geometry_path, line, num, path, rect, text, text_width, texture
@@ -63,6 +64,7 @@ class Atlas:
         self.datasets={d.id:d for d in self.project.datasets}
         self._projection_cache=OrderedDict()
         self._grid_cache=OrderedDict()
+        self._spatial_cache=OrderedDict()
         self._cache_lock=RLock()
         self._validate_history()
 
@@ -143,7 +145,20 @@ class Atlas:
                 self._grid_cache.popitem(last=False)
             return self._grid_cache[key]
 
-    def compile(self,frame,profile="native",*,transparent=False):
+    def visible_projected(self,dataset,kind,meridian,tolerance,bounds,lod=0.):
+        key=(dataset,kind,meridian,tolerance,lod)
+        with self._cache_lock:
+            if key not in self._spatial_cache:
+                rows=self.projected(dataset,kind,meridian,tolerance)
+                if lod:
+                    rows=generalize(rows,lod,any(f.partition for f in self.data[dataset].values()))
+                self._spatial_cache[key]=SpatialRows(rows)
+                while len(self._spatial_cache)>4:
+                    self._spatial_cache.popitem(last=False)
+            self._spatial_cache.move_to_end(key)
+            return self._spatial_cache[key].query(bounds)
+
+    def compile(self,frame,profile="native",*,transparent=False,lod_pixels=0.):
         p=self.project
         scene,year,tracks=state(p,frame)
         settings=p.settings
@@ -163,6 +178,7 @@ class Atlas:
                           projected_center=camera_center(scene,frame),plate_bottom=.70 if theme.plate=="card" else None)
         # Bucket downward: at most 0.5 px sampled projected chord deviation.
         tolerance=2.0**math.floor(math.log2(.5/camera.scale))
+        lod=lod_bucket(lod_pixels,camera.scale)
         k=min(width,height)/540
         x0,y0,x1,y1=camera.left,camera.top,camera.right,camera.bottom
         clip=box(x0,y0,x1,y1)
@@ -273,19 +289,27 @@ class Atlas:
                 else:
                     role=self.datasets[layer.dataset].role
                     if role=="modern-basemap":
-                        map_ids.append("Modern physical land")
+                        map_ids.append(layer.label or "Modern physical land")
                     else:
                         statuses.add(layer.status)
-                for fid,label,geoms in self.projected(layer.dataset,kind,meridian,tolerance):
+                for fid,label,g in self.visible_projected(layer.dataset,kind,meridian,tolerance,(xmin,ymin,xmax,ymax),lod):
                     color=theme.land
+                    stroke=theme.coast
                     missing=False
                     if layer.type=="choropleth":
                         idx=class_index(vals.get(fid),bins)
                         missing=idx is None
                         if idx is not None:
                             color=theme.palette[round(idx*(len(theme.palette)-1)/max(1,len(bins)-2))]
-                    for g in geoms:
-                        draw_geom(g,color,theme.coast,layer.id,fid,label,missing or (theme.texture=="engrave"),1)
+                    elif layer.dataset.startswith(("ne_50m_","ne_10m_")):
+                        if layer.dataset.endswith("_lakes"):
+                            color=theme.sea
+                        elif "rivers_lake" in layer.dataset:
+                            stroke=theme.accent
+                        elif "admin_0" in layer.dataset:
+                            color="none"
+                            stroke=theme.accent
+                    draw_geom(g,color,stroke,layer.id,fid,label,missing or (theme.texture=="engrave" and color!="none"),1)
             elif layer.type in ("territory","claim"):
                 versions=active(layer.versions,year)
                 if transition:
@@ -577,7 +601,7 @@ class Atlas:
                   "active_events":active_events,"classification_legend":swatches,"claim_legend":claim_entries,"symbol_legend":symbols,"grid_labels":visible_grid,"source_card":card_info,"evaluated_tracks":tracks,
                   "visible_layers":[{"id":l.id,"type":l.type,"status":l.status,"locked":l.locked,"source_ids":l.source_ids,"dataset":l.dataset} for l in scene.layers if l.visible],
                   "caption":caption,"hidden_labels":hidden,"duplicate_labels":duplicate_labels,"warnings":warnings,"projection_sample_tolerance_m":tolerance,
-                  "geometry_repairs":self.repairs,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
+                  "geometry_repairs":self.repairs,"lod_pixels_requested":lod_pixels,"lod_projected_metres":lod,"projection":kind,"camera":{"cx":camera.cx,"cy":camera.cy,"scale":camera.scale,"rotation":camera.rotation},
                   "project_sha256":self.project_hash,"asset_sha256":self.asset_hashes,
                   "data_sha256":{d.id:d.sha256 for d in p.datasets},"profile":profile,
                   "width":width,"height":height,"fps":settings.fps,"transparent":transparent}

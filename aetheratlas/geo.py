@@ -228,7 +228,10 @@ def project_geometry(g,kind,meridian=0,tolerance=500.0):
         fail("invalid projection sampling tolerance")
     proj=transformers(kind)[0].transform
     for p in seam_parts(g,meridian,CUTOFF if kind=="mercator" else 90):
-        if p.geom_type=="Polygon":
+        if kind=="equirectangular":
+            # Affine in lon/lat on each seam part; no curved edge to sample.
+            out=transform(proj,p)
+        elif p.geom_type=="Polygon":
             out=Polygon(projected_coords(list(p.exterior.coords),proj,tolerance),
                         [projected_coords(list(h.coords),proj,tolerance) for h in p.interiors])
         elif p.geom_type=="LineString":
