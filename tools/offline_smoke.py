@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-CAMPAIGN_H="--campaign-h" in sys.argv
+CAMPAIGN_I="--campaign-i" in sys.argv
+CAMPAIGN_H=CAMPAIGN_I or "--campaign-h" in sys.argv
 CAMPAIGN_G=CAMPAIGN_H or "--campaign-g" in sys.argv
 ROOT=Path.cwd().resolve()
 OUT=ROOT/"verification-output"
@@ -89,6 +90,11 @@ raise SystemExit(main(sys.argv[1:]))
         cli("history","replay","history-replay","history-demo.zip")
         cli("history","view","history-replay","--out","history-comparison")
         assert (temp/"history-comparison/comparison.png").stat().st_size>0
+    if CAMPAIGN_I:
+        cli("analysis","demo","analysis-demo")
+        cli("analysis","query","analysis-demo")
+        cli("analysis","view","analysis-demo","--out","analysis-view")
+        assert (temp/"analysis-view/figure.png").stat().st_size>0
     for p in (temp/"still.png",temp/"still.svg",temp/"workspace.zip"):
         assert p.is_file() and p.stat().st_size>0
     run([python,"-I","-c","from aetheratlas.segment import read_segment; from pathlib import Path; s=read_segment(next(Path('test-project/exports').glob('*.segment.json'))); assert s.frames==24"],cwd=temp,env=env)

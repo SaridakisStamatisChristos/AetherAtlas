@@ -23,3 +23,17 @@ jobs:
       - run: python -m pytest -q tests/test_i_*.py tests/test_core.py
       - run: python tools/write_schemas.py
       - run: python tools/emit_analysis_schemas.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_analysis_smoke.py
+      - run: python tools/analysis_evidence.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: campaign-i-scoped-evidence
+          path: |
+            verification-i/analysis-browser*
+            verification-i/browser-current.csv
+            verification-i/analysis-evidence.json
+            verification-i/analysis-view/
+            schemas/analysis-*-v1.json
+          if-no-files-found: warn
